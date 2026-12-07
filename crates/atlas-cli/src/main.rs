@@ -7,6 +7,7 @@
 //! Q-sphere visualization harness from real amplitude frames.
 
 mod algorithms_demo;
+mod meta_demo;
 mod viz;
 
 use std::path::{Path, PathBuf};
@@ -282,6 +283,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Subcommand: `atlas algorithms` runs the M4 multi-algorithm demonstration.
     if std::env::args().nth(1).as_deref() == Some("algorithms") {
         return run_algorithms_demo(Path::new("artifacts"));
+    }
+    // Subcommand: `atlas meta` runs the M5 autonomous-execution demonstration.
+    if std::env::args().nth(1).as_deref() == Some("meta") {
+        return meta_demo::run(Path::new("artifacts"));
     }
 
     let args = parse_args();

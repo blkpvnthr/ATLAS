@@ -1,0 +1,103 @@
+{
+  "trials": [
+    {
+      "algorithm": "vqe",
+      "backend": "rust.statevector",
+      "adaptive_latency_ms": 2.204208,
+      "best_latency_ms": 2.175958,
+      "latency_regret_ms": 0.028249999999999886,
+      "latency_prediction_error": 2.142208
+    },
+    {
+      "algorithm": "vqe",
+      "backend": "rust.statevector",
+      "adaptive_latency_ms": 2.193292,
+      "best_latency_ms": 2.205625,
+      "latency_regret_ms": 0.0,
+      "latency_prediction_error": 0.010915999999999926
+    },
+    {
+      "algorithm": "vqe",
+      "backend": "rust.statevector",
+      "adaptive_latency_ms": 2.187583,
+      "best_latency_ms": 2.231375,
+      "latency_regret_ms": 0.0,
+      "latency_prediction_error": 0.011166999999999927
+    },
+    {
+      "algorithm": "vqe",
+      "backend": "rust.statevector",
+      "adaptive_latency_ms": 2.237583,
+      "best_latency_ms": 2.194166,
+      "latency_regret_ms": 0.04341699999999982,
+      "latency_prediction_error": 0.042555333333333056
+    },
+    {
+      "algorithm": "vqe",
+      "backend": "rust.statevector",
+      "adaptive_latency_ms": 2.231625,
+      "best_latency_ms": 2.162792,
+      "latency_regret_ms": 0.06883300000000014,
+      "latency_prediction_error": 0.025958500000000218
+    },
+    {
+      "algorithm": "vqe",
+      "backend": "rust.statevector",
+      "adaptive_latency_ms": 2.188708,
+      "best_latency_ms": 2.115208,
+      "latency_regret_ms": 0.07350000000000012,
+      "latency_prediction_error": 0.02215020000000001
+    },
+    {
+      "algorithm": "vqe",
+      "backend": "rust.statevector",
+      "adaptive_latency_ms": 2.194291,
+      "best_latency_ms": 2.108834,
+      "latency_regret_ms": 0.08545700000000034,
+      "latency_prediction_error": 0.012875499999999818
+    },
+    {
+      "algorithm": "vqe",
+      "backend": "rust.statevector",
+      "adaptive_latency_ms": 2.202875,
+      "best_latency_ms": 2.16775,
+      "latency_regret_ms": 0.035125000000000295,
+      "latency_prediction_error": 0.0024521428571429027
+    },
+    {
+      "algorithm": "vqe",
+      "backend": "rust.statevector",
+      "adaptive_latency_ms": 2.1962919999999997,
+      "best_latency_ms": 2.1251249999999997,
+      "latency_regret_ms": 0.07116699999999998,
+      "latency_prediction_error": 0.008728625000000712
+    },
+    {
+      "algorithm": "vqe",
+      "backend": "rust.statevector",
+      "adaptive_latency_ms": 2.0713340000000002,
+      "best_latency_ms": 2.1829169999999998,
+      "latency_regret_ms": 0.0,
+      "latency_prediction_error": 0.13271677777777802
+    },
+    {
+      "algorithm": "vqe",
+      "backend": "rust.statevector",
+      "adaptive_latency_ms": 2.192584,
+      "best_latency_ms": 2.167042,
+      "latency_regret_ms": 0.025542000000000176,
+      "latency_prediction_error": 0.0018048999999997761
+    },
+    {
+      "algorithm": "vqe",
+      "backend": "rust.statevector",
+      "adaptive_latency_ms": 2.23175,
+      "best_latency_ms": 2.189333,
+      "latency_regret_ms": 0.04241699999999993,
+      "latency_prediction_error": 0.04080681818181775
+    }
+  ],
+  "mean_latency_regret_ms": 0.03947566666666672,
+  "mean_prediction_error_ms": 0.20452831642917269,
+  "selection_accuracy": 0.25
+}

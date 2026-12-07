@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>ATLAS — Autonomous Execution Observatory (M5)</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; background:#06080f; color:#dfe6f3; font:14px/1.5 ui-sans-serif,system-ui,sans-serif; }
+  header { padding:14px 18px; border-bottom:1px solid #1b2436; }
+  h1 { font-size:16px; margin:0 0 4px; } .sub { color:#8aa0c6; font-size:12px; }
+  .wrap { padding:16px 18px; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th,td { text-align:left; padding:7px 10px; border-bottom:1px solid #1b2436; }
+  th { color:#8aa0c6; font-weight:600; }
+  td.num { font-variant-numeric:tabular-nums; }
+  .pill { background:#13306b; color:#bcd0f0; border-radius:999px; padding:2px 9px; font-size:12px; }
+  .classical { color:#f0a84b; }
+  .kpi { display:flex; gap:22px; margin:14px 0; flex-wrap:wrap; }
+  .kpi div { background:#0d1424; border:1px solid #1b2436; border-radius:10px; padding:12px 16px; }
+  .kpi b { font-size:20px; color:#6fa8ff; }
+</style></head><body>
+<header><h1>ATLAS — Autonomous Execution Observatory (M5)</h1>
+<div class="sub">The adaptive meta-engine characterizes each workload, selects a strategy under hard constraints, executes it, and learns. Genuine runtime data.</div></header>
+<div class="wrap">
+  <div class="kpi" id="kpi"></div>
+  <table id="t"><thead><tr><th>workload</th><th>class</th><th>selected</th><th class="num">latency (ms)</th><th class="num">error</th><th class="num">pred err</th><th>rationale</th></tr></thead><tbody></tbody></table>
+</div>
+<script>
+const R = [{"label":"2-qubit TFIM ground state","class":"GroundState","selected_algorithm":"vqe","selected_backend":"rust.statevector","rationale":"selected 'vqe'@'rust.statevector' with score 1.1937 from 5 feasible / 0 rejected candidates","rejected":0,"pareto":5,"observed_latency_ms":2.318166,"observed_error":2.7755575615628914e-13,"latency_prediction_error":2.2561660000000003},{"label":"4-qubit Fourier transform","class":"SpectralTransform","selected_algorithm":"qft","selected_backend":"rust.statevector","rationale":"selected 'qft'@'rust.statevector' with score 1.2571 from 5 feasible / 0 rejected candidates","rejected":0,"pareto":5,"observed_latency_ms":0.018333,"observed_error":0.0,"latency_prediction_error":0.053667000000000006},{"label":"16-state search","class":"UnstructuredSearch","selected_algorithm":"grover","selected_backend":"rust.statevector","rationale":"selected 'grover'@'rust.statevector' with score 1.3482 from 1 feasible / 0 rejected candidates","rejected":0,"pareto":1,"observed_latency_ms":0.007958000000000002,"observed_error":2.220446049250313e-16,"latency_prediction_error":0.362042},{"label":"resource allocation","class":"ConstrainedResourceAllocation","selected_algorithm":"qaoa","selected_backend":"rust.statevector","rationale":"selected 'qaoa'@'rust.statevector' with score 1.2581 from 5 feasible / 0 rejected candidates","rejected":0,"pareto":5,"observed_latency_ms":1.613083,"observed_error":0.0,"latency_prediction_error":1.531083},{"label":"trivial (classical)","class":"ClassicalRecommended","selected_algorithm":null,"selected_backend":null,"rationale":"all 0 candidates rejected by hard constraints","rejected":0,"pareto":0,"observed_latency_ms":null,"observed_error":null,"latency_prediction_error":null}];
+const C = {"trials":[{"algorithm":"vqe","backend":"rust.statevector","adaptive_latency_ms":2.204208,"best_latency_ms":2.175958,"latency_regret_ms":0.028249999999999886,"latency_prediction_error":2.142208},{"algorithm":"vqe","backend":"rust.statevector","adaptive_latency_ms":2.193292,"best_latency_ms":2.205625,"latency_regret_ms":0.0,"latency_prediction_error":0.010915999999999926},{"algorithm":"vqe","backend":"rust.statevector","adaptive_latency_ms":2.187583,"best_latency_ms":2.231375,"latency_regret_ms":0.0,"latency_prediction_error":0.011166999999999927},{"algorithm":"vqe","backend":"rust.statevector","adaptive_latency_ms":2.237583,"best_latency_ms":2.194166,"latency_regret_ms":0.04341699999999982,"latency_prediction_error":0.042555333333333056},{"algorithm":"vqe","backend":"rust.statevector","adaptive_latency_ms":2.231625,"best_latency_ms":2.162792,"latency_regret_ms":0.06883300000000014,"latency_prediction_error":0.025958500000000218},{"algorithm":"vqe","backend":"rust.statevector","adaptive_latency_ms":2.188708,"best_latency_ms":2.115208,"latency_regret_ms":0.07350000000000012,"latency_prediction_error":0.02215020000000001},{"algorithm":"vqe","backend":"rust.statevector","adaptive_latency_ms":2.194291,"best_latency_ms":2.108834,"latency_regret_ms":0.08545700000000034,"latency_prediction_error":0.012875499999999818},{"algorithm":"vqe","backend":"rust.statevector","adaptive_latency_ms":2.202875,"best_latency_ms":2.16775,"latency_regret_ms":0.035125000000000295,"latency_prediction_error":0.0024521428571429027},{"algorithm":"vqe","backend":"rust.statevector","adaptive_latency_ms":2.1962919999999997,"best_latency_ms":2.1251249999999997,"latency_regret_ms":0.07116699999999998,"latency_prediction_error":0.008728625000000712},{"algorithm":"vqe","backend":"rust.statevector","adaptive_latency_ms":2.0713340000000002,"best_latency_ms":2.1829169999999998,"latency_regret_ms":0.0,"latency_prediction_error":0.13271677777777802},{"algorithm":"vqe","backend":"rust.statevector","adaptive_latency_ms":2.192584,"best_latency_ms":2.167042,"latency_regret_ms":0.025542000000000176,"latency_prediction_error":0.0018048999999997761},{"algorithm":"vqe","backend":"rust.statevector","adaptive_latency_ms":2.23175,"best_latency_ms":2.189333,"latency_regret_ms":0.04241699999999993,"latency_prediction_error":0.04080681818181775}],"mean_latency_regret_ms":0.03947566666666672,"mean_prediction_error_ms":0.20452831642917269,"selection_accuracy":0.25};
+const kpi = document.getElementById('kpi');
+kpi.innerHTML =
+  '<div>selection accuracy<br><b>'+(C.selection_accuracy*100).toFixed(0)+'%</b></div>'+
+  '<div>mean regret<br><b>'+C.mean_latency_regret_ms.toFixed(3)+' ms</b></div>'+
+  '<div>mean prediction error<br><b>'+C.mean_prediction_error_ms.toFixed(3)+' ms</b></div>'+
+  '<div>trials<br><b>'+C.trials.length+'</b></div>';
+const tb = document.querySelector('#t tbody');
+R.forEach(r=>{
+  const tr=document.createElement('tr');
+  const sel = r.selected_algorithm ? ('<span class="pill">'+r.selected_algorithm+' @ '+r.selected_backend+'</span>') : '<span class="classical">classical — no quantum strategy</span>';
+  tr.innerHTML = '<td>'+r.label+'</td><td>'+r.class+'</td><td>'+sel+'</td>'+
+    '<td class="num">'+(r.observed_latency_ms?r.observed_latency_ms.toFixed(3):'-')+'</td>'+
+    '<td class="num">'+(r.observed_error!=null?r.observed_error.toExponential(2):'-')+'</td>'+
+    '<td class="num">'+(r.latency_prediction_error!=null?r.latency_prediction_error.toFixed(3):'-')+'</td>'+
+    '<td>'+r.rationale+'</td>';
+  tb.appendChild(tr);
+});
+</script></body></html>

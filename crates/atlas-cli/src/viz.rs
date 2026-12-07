@@ -38,6 +38,65 @@ pub struct VizData {
     pub backends: Vec<String>,
 }
 
+/// Renders the M5 autonomous-execution harness: the adaptive engine's
+/// per-workload decisions (selected algorithm/backend, rationale, observed
+/// latency/error) and the adaptive-vs-hindsight comparison. Genuine runtime data.
+#[must_use]
+pub fn render_meta_html(records_json: &str, comparison_json: &str) -> String {
+    format!(
+        r##"<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>ATLAS — Autonomous Execution Observatory (M5)</title>
+<style>
+  :root {{ color-scheme: dark; }}
+  body {{ margin:0; background:#06080f; color:#dfe6f3; font:14px/1.5 ui-sans-serif,system-ui,sans-serif; }}
+  header {{ padding:14px 18px; border-bottom:1px solid #1b2436; }}
+  h1 {{ font-size:16px; margin:0 0 4px; }} .sub {{ color:#8aa0c6; font-size:12px; }}
+  .wrap {{ padding:16px 18px; }}
+  table {{ border-collapse:collapse; width:100%; font-size:13px; }}
+  th,td {{ text-align:left; padding:7px 10px; border-bottom:1px solid #1b2436; }}
+  th {{ color:#8aa0c6; font-weight:600; }}
+  td.num {{ font-variant-numeric:tabular-nums; }}
+  .pill {{ background:#13306b; color:#bcd0f0; border-radius:999px; padding:2px 9px; font-size:12px; }}
+  .classical {{ color:#f0a84b; }}
+  .kpi {{ display:flex; gap:22px; margin:14px 0; flex-wrap:wrap; }}
+  .kpi div {{ background:#0d1424; border:1px solid #1b2436; border-radius:10px; padding:12px 16px; }}
+  .kpi b {{ font-size:20px; color:#6fa8ff; }}
+</style></head><body>
+<header><h1>ATLAS — Autonomous Execution Observatory (M5)</h1>
+<div class="sub">The adaptive meta-engine characterizes each workload, selects a strategy under hard constraints, executes it, and learns. Genuine runtime data.</div></header>
+<div class="wrap">
+  <div class="kpi" id="kpi"></div>
+  <table id="t"><thead><tr><th>workload</th><th>class</th><th>selected</th><th class="num">latency (ms)</th><th class="num">error</th><th class="num">pred err</th><th>rationale</th></tr></thead><tbody></tbody></table>
+</div>
+<script>
+const R = {records};
+const C = {comparison};
+const kpi = document.getElementById('kpi');
+kpi.innerHTML =
+  '<div>selection accuracy<br><b>'+(C.selection_accuracy*100).toFixed(0)+'%</b></div>'+
+  '<div>mean regret<br><b>'+C.mean_latency_regret_ms.toFixed(3)+' ms</b></div>'+
+  '<div>mean prediction error<br><b>'+C.mean_prediction_error_ms.toFixed(3)+' ms</b></div>'+
+  '<div>trials<br><b>'+C.trials.length+'</b></div>';
+const tb = document.querySelector('#t tbody');
+R.forEach(r=>{{
+  const tr=document.createElement('tr');
+  const sel = r.selected_algorithm ? ('<span class="pill">'+r.selected_algorithm+' @ '+r.selected_backend+'</span>') : '<span class="classical">classical — no quantum strategy</span>';
+  tr.innerHTML = '<td>'+r.label+'</td><td>'+r.class+'</td><td>'+sel+'</td>'+
+    '<td class="num">'+(r.observed_latency_ms?r.observed_latency_ms.toFixed(3):'-')+'</td>'+
+    '<td class="num">'+(r.observed_error!=null?r.observed_error.toExponential(2):'-')+'</td>'+
+    '<td class="num">'+(r.latency_prediction_error!=null?r.latency_prediction_error.toFixed(3):'-')+'</td>'+
+    '<td>'+r.rationale+'</td>';
+  tb.appendChild(tr);
+}});
+</script></body></html>
+"##,
+        records = records_json,
+        comparison = comparison_json
+    )
+}
+
 /// Renders the multi-algorithm M4 harness: a profile selector over genuine
 /// per-algorithm runtime data (probability histogram, metrics, validation, and
 /// a Q-sphere for amplitude-bearing algorithms). `demos_json` is the serialized

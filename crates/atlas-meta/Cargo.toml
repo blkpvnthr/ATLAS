@@ -1,0 +1,20 @@
+[package]
+name = "atlas-meta"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ATLAS autonomous computational meta-optimization: workload characterization, capability/resource modeling, stochastic performance inference, multi-objective strategy optimization, persistent evidence tiers, and the adaptive execution feedback loop (M5)."
+
+[dependencies]
+atlas-core.workspace = true
+atlas-opt.workspace = true
+atlas-quantum.workspace = true
+atlas-algorithms.workspace = true
+atlas-twin.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]

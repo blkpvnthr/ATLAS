@@ -22,6 +22,7 @@ atlas-observatory.workspace = true
 atlas-experiment.workspace = true
 atlas-interop.workspace = true
 atlas-workload.workspace = true
+atlas-meta.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

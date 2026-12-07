@@ -1,0 +1,62 @@
+[
+  {
+    "label": "2-qubit TFIM ground state",
+    "class": "GroundState",
+    "selected_algorithm": "vqe",
+    "selected_backend": "rust.statevector",
+    "rationale": "selected 'vqe'@'rust.statevector' with score 1.1937 from 5 feasible / 0 rejected candidates",
+    "rejected": 0,
+    "pareto": 5,
+    "observed_latency_ms": 2.318166,
+    "observed_error": 2.7755575615628914e-13,
+    "latency_prediction_error": 2.2561660000000003
+  },
+  {
+    "label": "4-qubit Fourier transform",
+    "class": "SpectralTransform",
+    "selected_algorithm": "qft",
+    "selected_backend": "rust.statevector",
+    "rationale": "selected 'qft'@'rust.statevector' with score 1.2571 from 5 feasible / 0 rejected candidates",
+    "rejected": 0,
+    "pareto": 5,
+    "observed_latency_ms": 0.018333,
+    "observed_error": 0.0,
+    "latency_prediction_error": 0.053667000000000006
+  },
+  {
+    "label": "16-state search",
+    "class": "UnstructuredSearch",
+    "selected_algorithm": "grover",
+    "selected_backend": "rust.statevector",
+    "rationale": "selected 'grover'@'rust.statevector' with score 1.3482 from 1 feasible / 0 rejected candidates",
+    "rejected": 0,
+    "pareto": 1,
+    "observed_latency_ms": 0.007958000000000002,
+    "observed_error": 2.220446049250313e-16,
+    "latency_prediction_error": 0.362042
+  },
+  {
+    "label": "resource allocation",
+    "class": "ConstrainedResourceAllocation",
+    "selected_algorithm": "qaoa",
+    "selected_backend": "rust.statevector",
+    "rationale": "selected 'qaoa'@'rust.statevector' with score 1.2581 from 5 feasible / 0 rejected candidates",
+    "rejected": 0,
+    "pareto": 5,
+    "observed_latency_ms": 1.613083,
+    "observed_error": 0.0,
+    "latency_prediction_error": 1.531083
+  },
+  {
+    "label": "trivial (classical)",
+    "class": "ClassicalRecommended",
+    "selected_algorithm": null,
+    "selected_backend": null,
+    "rationale": "all 0 candidates rejected by hard constraints",
+    "rejected": 0,
+    "pareto": 0,
+    "observed_latency_ms": null,
+    "observed_error": null,
+    "latency_prediction_error": null
+  }
+]

@@ -45,6 +45,7 @@ dependencies = [
  "atlas-core",
  "atlas-experiment",
  "atlas-interop",
+ "atlas-meta",
  "atlas-observatory",
  "atlas-opt",
  "atlas-quantum",
@@ -87,6 +88,19 @@ dependencies = [
  "atlas-opt",
  "atlas-quantum",
  "num-complex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "atlas-meta"
+version = "0.1.0"
+dependencies = [
+ "atlas-algorithms",
+ "atlas-core",
+ "atlas-opt",
+ "atlas-quantum",
+ "atlas-twin",
  "serde",
  "serde_json",
 ]
