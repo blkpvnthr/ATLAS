@@ -18,9 +18,16 @@
 #![warn(missing_docs)]
 
 pub mod backend;
+pub mod durr_hoyer;
 pub mod gradient;
+pub mod grover;
 pub mod optimizer;
+pub mod qae;
 pub mod qaoa;
+pub mod qft;
+pub mod qpe;
+pub mod registry;
+pub mod vqe;
 
 pub use backend::{Backend, BackendProvenance, StatevectorBackend};
 pub use gradient::{

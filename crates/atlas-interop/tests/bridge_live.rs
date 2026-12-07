@@ -123,3 +123,35 @@ fn pennylane_gradient_matches_native_rust_gradient() {
         assert!((a - b).abs() < 1e-6, "gradient mismatch: {a} vs {b}");
     }
 }
+
+#[test]
+fn qft_and_qpe_execute_cross_framework() {
+    let Some(cfg) = config() else {
+        eprintln!("skipping: bridge env not set");
+        return;
+    };
+    use atlas_algorithms::{qft::qft_circuit, qpe::qpe_circuit};
+
+    // QFT(3) and a QPE circuit (phi=0.625, t=3) should match native on every
+    // framework that supports the controlled-phase gate.
+    let circuits = [("qft3", qft_circuit(3)), ("qpe", qpe_circuit(3, 0.625))];
+    let native = NativeExecutor::default();
+    for (name, circ) in circuits {
+        let native_sv = native.run(&circ, None).unwrap().statevector.unwrap();
+        for backend in [
+            "qiskit.aer",
+            "cirq.simulator",
+            "pennylane.default_qubit",
+            "pennylane.lightning_qubit",
+        ] {
+            let exec = SubprocessExecutor::new(backend, cfg.clone());
+            let out = exec
+                .run(&circ, None)
+                .unwrap_or_else(|e| panic!("{name}/{backend}: {e}"));
+            let sv = out.statevector.expect("statevector");
+            let fid = state_fidelity(&native_sv, &sv);
+            eprintln!("{name:6} {backend:28} fidelity={fid:.12}");
+            assert!((fid - 1.0).abs() < 1e-9, "{name}/{backend} fidelity {fid}");
+        }
+    }
+}

@@ -99,6 +99,10 @@ Qiskit, Cirq, and PennyLane are **operational backends**, not just verification 
 - **Autonomous selection** (`registry`): deterministic policy over discovered capabilities. External frameworks are **preferred** when available (Rust is the guaranteed fallback and independent reference — not the hard-coded primary); gradient requirements route to PennyLane.
 - **Differentiation**: native Rust parameter-shift is the independent reference; PennyLane provides operational parameter-shift/adjoint gradients. The two are cross-verified (≈2.5e-11 agreement).
 
+## 11. Algorithm layer (M4)
+
+`atlas-algorithms` hosts a canonical **algorithm registry** (`registry`) describing seven families with rich metadata and explicit maturity, plus deterministic **workload characterization + selection** that routes a workload class to an algorithm (and declines to force quantum onto classically-preferable workloads). Implemented families: QAOA (combinatorial opt.), Grover (search), QFT (spectral), QPE (eigenphase), Dürr–Høyer (minimum finding), QAE/MLAE (probability estimation), VQE (ground state). Gate-based algorithms (QAOA/QFT/QPE/Grover n≤3/VQE ansatz) emit the canonical `Circuit` and execute across all backends; the controlled-phase `cp` gate was added to the IR and every adapter. A general Pauli-string Hamiltonian (`atlas_quantum::pauli`) backs VQE/QPE observables with an exact dense-diagonalization reference. See `docs/M4_REPORT.md`.
+
 ## 10. Explicitly out of scope this cycle
 
 - Production GLACIAL frontend (only an isolated validation harness is produced).

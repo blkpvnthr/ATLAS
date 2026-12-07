@@ -13,6 +13,15 @@ atlas-core.workspace = true
 atlas-opt.workspace = true
 atlas-quantum.workspace = true
 serde.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+
+[[bench]]
+name = "algorithms_bench"
+harness = false
+
+[dev-dependencies.criterion]
+workspace = true

@@ -19,7 +19,8 @@ Maturity levels:
 | M1 | Optimization contract, QUBO/Ising + exact transform, constraint encoding (penalty+slack), classical reference solvers | **VERIFIED** |
 | M2 | Circuit IR, exact f64 statevector sim, in-place kernels, state extraction (prob/phase/RDM/entropy), Hamiltonian; **+ parameter-shift differentiation** | **VERIFIED** |
 | M3 | Resource-aware digital twin, versioned events, bounded async telemetry (backpressure+cancellation), persistence + deterministic replay; **+ gradient/convergence telemetry** | **VERIFIED** |
-| M4 (QAOA only) | Minimal validated QAOA path (both Nelder–Mead and parameter-shift gradient descent), validated vs exact ground state | **VERIFIED (QAOA only; milestone NOT complete)** |
+| M4 (QAOA only, M3 cycle) | Minimal validated QAOA path (both Nelder–Mead and parameter-shift gradient descent), validated vs exact ground state | **VERIFIED (QAOA only)** |
+| **M4 (full, this cycle)** | Algorithm registry + 7 families: QAOA, Grover, QFT, QPE, Dürr–Høyer, QAE, VQE; deterministic selection; cross-framework QFT/QPE; multi-algorithm Observatory harness. See `docs/M4_REPORT.md`. | **VERIFIED** (87 tests) |
 | Multi-framework | Operational Qiskit/Cirq/PennyLane backends via interop contract, deterministic selection, cross-framework verification | **OPERATIONAL** |
 | Workload | End-to-end constrained memory allocation across all backends | **OPERATIONAL** |
 | Observatory | Backend event contracts + isolated Q-sphere validation harness | **VERIFIED (backend) / SCAFFOLDED (harness)** |

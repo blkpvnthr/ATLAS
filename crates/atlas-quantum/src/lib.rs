@@ -16,11 +16,13 @@ pub mod extract;
 pub mod gate;
 pub mod hamiltonian;
 pub mod linalg;
+pub mod pauli;
 pub mod statevector;
 
 pub use circuit::Circuit;
 pub use gate::Gate;
 pub use hamiltonian::DiagonalHamiltonian;
+pub use pauli::{Pauli, PauliHamiltonian, PauliTerm};
 pub use statevector::StateVector;
 
 #[cfg(test)]
@@ -170,6 +172,36 @@ mod tests {
         assert!(approx_eq(exp, ham.diagonal(3), 1e-12), "exp={exp}");
         // And equals the QUBO energy of x=[1,1].
         assert!(approx_eq(exp, q.energy(&[true, true]), 1e-9));
+    }
+
+    #[test]
+    fn controlled_phase_acts_only_on_11() {
+        // On |11>, Cp(λ) multiplies by e^{iλ}; on other basis states, identity.
+        let lambda = std::f64::consts::FRAC_PI_3;
+        let mut circ = Circuit::new(2);
+        circ.push(Gate::X { q: 0 }).unwrap();
+        circ.push(Gate::X { q: 1 }).unwrap();
+        circ.push(Gate::Cp {
+            control: 0,
+            target: 1,
+            lambda,
+        })
+        .unwrap();
+        let sv = StateVector::execute(&circ).unwrap();
+        // |11> is index 3.
+        assert!((sv.amps[3] - c(lambda.cos(), lambda.sin())).norm() < TOL_TIGHT);
+        // Control alone (|01>): no phase.
+        let mut circ2 = Circuit::new(2);
+        circ2.push(Gate::X { q: 0 }).unwrap();
+        circ2
+            .push(Gate::Cp {
+                control: 0,
+                target: 1,
+                lambda,
+            })
+            .unwrap();
+        let sv2 = StateVector::execute(&circ2).unwrap();
+        assert!((sv2.amps[1] - c(1.0, 0.0)).norm() < TOL_TIGHT);
     }
 
     #[test]

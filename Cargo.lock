@@ -30,6 +30,9 @@ dependencies = [
  "atlas-core",
  "atlas-opt",
  "atlas-quantum",
+ "criterion",
+ "rand 0.8.8",
+ "rand_chacha",
  "serde",
  "serde_json",
 ]

@@ -6,6 +6,7 @@
 //! provenance package, demonstrating deterministic replay, and emitting the
 //! Q-sphere visualization harness from real amplitude frames.
 
+mod algorithms_demo;
 mod viz;
 
 use std::path::{Path, PathBuf};
@@ -250,7 +251,39 @@ fn print_summary(report: &WorkloadReport, out: &Path, replay_ok: bool) {
     println!("===============================================================\n");
 }
 
+fn run_algorithms_demo(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    println!("[atlas] Running M4 multi-algorithm demonstration (native reference)...");
+    let demos = algorithms_demo::run_all();
+    std::fs::create_dir_all(out)?;
+    let json = serde_json::to_string(&demos)?;
+    std::fs::write(
+        out.join("algorithms.json"),
+        serde_json::to_string_pretty(&demos)?,
+    )?;
+    std::fs::write(
+        out.join("algorithms_qsphere.html"),
+        viz::render_multi_html(&json),
+    )?;
+    println!("\n==================== ATLAS M4 algorithm demonstration ====================");
+    for d in &demos {
+        println!(
+            "  {:<12} [{:<20}] n={}  — {}",
+            d.id, d.viz_profile, d.n_qubits, d.validation
+        );
+    }
+    println!("\n-- artifacts --");
+    println!("  {}", out.join("algorithms.json").display());
+    println!("  {}", out.join("algorithms_qsphere.html").display());
+    println!("==========================================================================\n");
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Subcommand: `atlas algorithms` runs the M4 multi-algorithm demonstration.
+    if std::env::args().nth(1).as_deref() == Some("algorithms") {
+        return run_algorithms_demo(Path::new("artifacts"));
+    }
+
     let args = parse_args();
     let bridge = detect_bridge(&args);
     if bridge.is_some() {

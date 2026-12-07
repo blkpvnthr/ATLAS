@@ -107,6 +107,19 @@ impl StateVector {
         }
     }
 
+    /// In-place controlled phase: multiplies by `e^{i·lambda}` where both
+    /// control and target bits are set.
+    fn apply_cp(&mut self, control: usize, target: usize, lambda: f64) {
+        let sc = 1usize << control;
+        let st = 1usize << target;
+        let phase = Complex64::new(lambda.cos(), lambda.sin());
+        for (i, a) in self.amps.iter_mut().enumerate() {
+            if (i & sc != 0) && (i & st != 0) {
+                *a *= phase;
+            }
+        }
+    }
+
     /// In-place ZZ rotation e^{-i θ Z⊗Z / 2}: applies a diagonal phase keyed by
     /// the parity of the two qubit bits.
     fn apply_rzz(&mut self, q0: usize, q1: usize, theta: f64) {
@@ -132,6 +145,11 @@ impl StateVector {
         match *gate {
             Gate::Cx { control, target } => self.apply_cx(control, target),
             Gate::Cz { q0, q1 } => self.apply_cz(q0, q1),
+            Gate::Cp {
+                control,
+                target,
+                lambda,
+            } => self.apply_cp(control, target, lambda),
             Gate::Rzz { q0, q1, theta } => self.apply_rzz(q0, q1, theta),
             _ => unreachable!("single-qubit gate not handled by matrix path"),
         }

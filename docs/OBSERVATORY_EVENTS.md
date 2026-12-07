@@ -57,6 +57,20 @@ The event stream carries `algorithm_selected`/`algorithm_transition`, `circuit_d
 
 Given identical inputs and seeds, the emitted `(sequence, payload)` stream is byte-identical across runs (modulo `wall_clock_ns`). Verified by `atlas-experiment::replay_equivalent` on the persisted JSONL and demonstrated by the CLI's `deterministic replay verified: true`.
 
+## 5a. M4 algorithm visualization profiles
+
+Each registered algorithm carries a `viz_profile` so a consumer adapts automatically to the active algorithm (M4 §8). The multi-algorithm harness (`atlas algorithms` → `artifacts/algorithms_qsphere.html`) renders, from genuine runtime data:
+
+| Profile | Primary encoding |
+|---------|------------------|
+| `qaoa` | Hamiltonian energy + optimization convergence + Q-sphere |
+| `grover` | marked-state amplification (probability histogram) |
+| `qft` | transformed-state amplitudes + Q-sphere |
+| `qpe` | eigenphase probability distribution |
+| `minimum_finding` | candidate value landscape + incumbent |
+| `amplitude_estimation` | probability estimate vs Monte Carlo |
+| `vqe` | energy minimization + entanglement + Q-sphere |
+
 ## 6. Visualization harness (validation only)
 
 `artifacts/qsphere.html` is a standalone (no external assets) animated 3-D Q-sphere: basis states positioned by Hamming weight/index, sized by probability, hued by relative phase, scrubbable per QAOA layer. It is driven solely by recorded `amplitudes`/`entanglement_metrics`/`hamiltonian_expectation` events — no fabricated or decorative state. This validates the backend contract; it is **not** the production GLACIAL frontend.

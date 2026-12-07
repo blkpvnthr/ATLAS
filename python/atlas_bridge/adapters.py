@@ -50,6 +50,8 @@ def _build_qiskit(n: int, gates: list[dict[str, Any]]):
             qc.cx(g["control"], g["target"])
         elif op == "cz":
             qc.cz(g["q0"], g["q1"])
+        elif op == "cp":
+            qc.cp(g["lambda"], g["control"], g["target"])
         else:
             raise ValueError(f"qiskit adapter: unsupported op {op!r}")
     return qc
@@ -124,6 +126,13 @@ def _build_cirq(n: int, gates: list[dict[str, Any]]):
             circuit.append(cirq.CNOT(qubits[g["control"]], qubits[g["target"]]))
         elif op == "cz":
             circuit.append(cirq.CZ(qubits[g["q0"]], qubits[g["q1"]]))
+        elif op == "cp":
+            # Controlled phase diag(1,1,1,e^{iλ}) = CZPowGate(exponent=λ/π).
+            circuit.append(
+                cirq.CZPowGate(exponent=g["lambda"] / math.pi, global_shift=0.0).on(
+                    qubits[g["control"]], qubits[g["target"]]
+                )
+            )
         else:
             raise ValueError(f"cirq adapter: unsupported op {op!r}")
     return circuit, qubits
@@ -177,6 +186,8 @@ def _apply_pennylane_gates(gates: list[dict[str, Any]]):
             qml.CNOT(wires=[g["control"], g["target"]])
         elif op == "cz":
             qml.CZ(wires=[g["q0"], g["q1"]])
+        elif op == "cp":
+            qml.ControlledPhaseShift(g["lambda"], wires=[g["control"], g["target"]])
         else:
             raise ValueError(f"pennylane adapter: unsupported op {op!r}")
 

@@ -94,6 +94,17 @@ pub enum Gate {
         /// rotation angle (radians)
         theta: f64,
     },
+    /// Controlled phase: multiplies the amplitude by `e^{i·lambda}` when both
+    /// `control` and `target` are 1 (symmetric; `diag(1,1,1,e^{iλ})`). Used by
+    /// the QFT and QPE.
+    Cp {
+        /// control qubit
+        control: usize,
+        /// target qubit
+        target: usize,
+        /// phase (radians)
+        lambda: f64,
+    },
 }
 
 /// A `2×2` single-qubit unitary in row-major order `[u00, u01, u10, u11]`.
@@ -119,7 +130,12 @@ impl Gate {
             | Gate::Ry { q, .. }
             | Gate::Rz { q, .. }
             | Gate::Phase { q, .. } => vec![q],
-            Gate::Cx { control, target } => vec![control, target],
+            Gate::Cx { control, target }
+            | Gate::Cp {
+                control, target, ..
+            } => {
+                vec![control, target]
+            }
             Gate::Cz { q0, q1 } | Gate::Rzz { q0, q1, .. } => vec![q0, q1],
         }
     }

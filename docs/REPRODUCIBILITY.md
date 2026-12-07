@@ -37,6 +37,14 @@ cargo run -p atlas-cli --release -- --depth 2
 
 # 6. Benchmarks:
 cargo bench --workspace
+
+# 7. M4 multi-algorithm demonstration (native reference for all 7 families):
+cargo run -p atlas-cli --release -- algorithms
+#   → artifacts/{algorithms.json, algorithms_qsphere.html}
+
+# 8. Cross-framework QFT/QPE (live):
+ATLAS_BRIDGE_PYTHON="$PWD/.venv/bin/python" ATLAS_BRIDGE_DIR="$PWD/python" \
+  cargo test -p atlas-interop --test bridge_live qft_and_qpe -- --nocapture
 ```
 
 ## 3. Determinism
