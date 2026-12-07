@@ -1,0 +1,18 @@
+[package]
+name = "atlas-algorithms"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ATLAS quantum algorithm and backend execution contracts, plus a minimal validated QAOA path (M4 integration demo)."
+
+[dependencies]
+atlas-core.workspace = true
+atlas-opt.workspace = true
+atlas-quantum.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

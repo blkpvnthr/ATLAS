@@ -1,0 +1,61 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/atlas-core",
+    "crates/atlas-opt",
+    "crates/atlas-quantum",
+    "crates/atlas-twin",
+    "crates/atlas-observatory",
+    "crates/atlas-experiment",
+    "crates/atlas-algorithms",
+    "crates/atlas-interop",
+    "crates/atlas-workload",
+    "crates/atlas-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["ATLAS autonomous implementation cycle"]
+repository = "https://github.com/blkpvnthr/ATLAS"
+rust-version = "1.80"
+
+[workspace.dependencies]
+# Internal crates
+atlas-core = { path = "crates/atlas-core" }
+atlas-opt = { path = "crates/atlas-opt" }
+atlas-quantum = { path = "crates/atlas-quantum" }
+atlas-algorithms = { path = "crates/atlas-algorithms" }
+atlas-interop = { path = "crates/atlas-interop" }
+atlas-twin = { path = "crates/atlas-twin" }
+atlas-observatory = { path = "crates/atlas-observatory" }
+atlas-experiment = { path = "crates/atlas-experiment" }
+atlas-workload = { path = "crates/atlas-workload" }
+
+# External
+num-complex = { version = "0.4", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+# float_roundtrip guarantees exact f64 serialization round-trips (required for
+# byte-stable deterministic experiment replay).
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "1"
+rand = "0.8"
+rand_chacha = "0.3"
+tokio = { version = "1", features = ["sync", "rt", "rt-multi-thread", "macros", "time", "test-util"] }
+
+[workspace.dependencies.proptest]
+version = "1"
+
+[workspace.dependencies.criterion]
+version = "0.5"
+features = ["html_reports"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+[profile.bench]
+opt-level = 3
+lto = "thin"

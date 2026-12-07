@@ -1,0 +1,317 @@
+{
+  "num_items": 4,
+  "num_qubo_vars": 7,
+  "penalty": 29.0,
+  "statevector_bytes": 2048,
+  "selected_backend": "qiskit.aer",
+  "selection_rationale": "selected 'qiskit.aer' (framework=qiskit, gradient=false, exact=true) for n_qubits=7, needs_gradient=false, needs_exact=true",
+  "available_backends": [
+    "rust.statevector",
+    "cirq.qsim",
+    "cirq.simulator",
+    "pennylane.default_qubit",
+    "pennylane.lightning_qubit",
+    "qiskit.aer"
+  ],
+  "qaoa_depth": 2,
+  "best_params": [
+    0.3524837950276663,
+    1.1305230200251595,
+    0.8041921118728379,
+    0.03441267681814515
+  ],
+  "best_expectation": 165.90543838751816,
+  "qaoa_iterations": 527,
+  "native_diff_method": "parameter_shift",
+  "final_grad_norm": 12.679910096407854,
+  "verification": {
+    "executions": [
+      {
+        "backend_id": "rust.statevector",
+        "framework": "rust",
+        "ok": true,
+        "expectation": 165.90543838751816,
+        "fidelity_vs_native": 1.0,
+        "device": "rust-native",
+        "note": "independent native reference"
+      },
+      {
+        "backend_id": "cirq.qsim",
+        "framework": "cirq",
+        "ok": true,
+        "expectation": 165.9054068867942,
+        "fidelity_vs_native": 1.0000000526958372,
+        "device": "cirq.qsim",
+        "note": "single-precision / sampled"
+      },
+      {
+        "backend_id": "cirq.simulator",
+        "framework": "cirq",
+        "ok": true,
+        "expectation": 165.9054383875175,
+        "fidelity_vs_native": 1.0000000000000027,
+        "device": "cirq.simulator",
+        "note": "exact"
+      },
+      {
+        "backend_id": "pennylane.default_qubit",
+        "framework": "pennylane",
+        "ok": true,
+        "expectation": 165.90543838751802,
+        "fidelity_vs_native": 1.0000000000000036,
+        "device": "default.qubit",
+        "note": "exact"
+      },
+      {
+        "backend_id": "pennylane.lightning_qubit",
+        "framework": "pennylane",
+        "ok": true,
+        "expectation": 165.90543838751796,
+        "fidelity_vs_native": 1.0000000000000036,
+        "device": "lightning.qubit",
+        "note": "exact"
+      },
+      {
+        "backend_id": "qiskit.aer",
+        "framework": "qiskit",
+        "ok": true,
+        "expectation": 165.9054383875179,
+        "fidelity_vs_native": 1.0000000000000036,
+        "device": "qiskit.aer",
+        "note": "exact"
+      }
+    ],
+    "gradients": [
+      {
+        "backend_id": "rust.statevector",
+        "diff_method": "parameter_shift",
+        "value": 165.90543838751816,
+        "gradient": [
+          -11.679851790267776,
+          -4.929750745069896,
+          0.22579209408320366,
+          0.08807798871890782
+        ],
+        "max_abs_diff_vs_native": 0.0
+      },
+      {
+        "backend_id": "pennylane.lightning_qubit",
+        "diff_method": "parameter-shift",
+        "value": 165.90543838751788,
+        "gradient": [
+          -11.67985179029256,
+          -4.929750745046704,
+          0.22579209408317524,
+          0.08807798871873729
+        ],
+        "max_abs_diff_vs_native": 2.4783730623312294e-11
+      }
+    ],
+    "min_fidelity": 1.0,
+    "max_expectation_dev": 6.536993168992922e-13,
+    "max_gradient_dev": 2.4783730623312294e-11,
+    "all_consistent": true
+  },
+  "recommendation": {
+    "basis_index": 59,
+    "selection": [
+      true,
+      true,
+      false,
+      true
+    ],
+    "selected_names": [
+      "cache-A",
+      "buffer-B",
+      "scratch-D"
+    ],
+    "memory_used": 6,
+    "utility": 8.0,
+    "feasible": true,
+    "qubo_energy": 253.0,
+    "probability": 0.05083771984268965
+  },
+  "argmax_candidate": {
+    "basis_index": 26,
+    "selection": [
+      false,
+      true,
+      false,
+      true
+    ],
+    "selected_names": [
+      "buffer-B",
+      "scratch-D"
+    ],
+    "memory_used": 3,
+    "utility": 4.0,
+    "feasible": true,
+    "qubo_energy": 112.0,
+    "probability": 0.07786772504798051
+  },
+  "top_candidates": [
+    {
+      "basis_index": 26,
+      "selection": [
+        false,
+        true,
+        false,
+        true
+      ],
+      "selected_names": [
+        "buffer-B",
+        "scratch-D"
+      ],
+      "memory_used": 3,
+      "utility": 4.0,
+      "feasible": true,
+      "qubo_energy": 112.0,
+      "probability": 0.07786772504798051
+    },
+    {
+      "basis_index": 99,
+      "selection": [
+        true,
+        true,
+        false,
+        false
+      ],
+      "selected_names": [
+        "cache-A",
+        "buffer-B"
+      ],
+      "memory_used": 5,
+      "utility": 7.0,
+      "feasible": true,
+      "qubo_energy": 457.0,
+      "probability": 0.06637875369230933
+    },
+    {
+      "basis_index": 67,
+      "selection": [
+        true,
+        true,
+        false,
+        false
+      ],
+      "selected_names": [
+        "cache-A",
+        "buffer-B"
+      ],
+      "memory_used": 5,
+      "utility": 7.0,
+      "feasible": true,
+      "qubo_energy": 109.0,
+      "probability": 0.06244864755079281
+    },
+    {
+      "basis_index": 58,
+      "selection": [
+        false,
+        true,
+        false,
+        true
+      ],
+      "selected_names": [
+        "buffer-B",
+        "scratch-D"
+      ],
+      "memory_used": 3,
+      "utility": 4.0,
+      "feasible": true,
+      "qubo_energy": -4.0,
+      "probability": 0.06118912028498469
+    },
+    {
+      "basis_index": 66,
+      "selection": [
+        false,
+        true,
+        false,
+        false
+      ],
+      "selected_names": [
+        "buffer-B"
+      ],
+      "memory_used": 2,
+      "utility": 3.0,
+      "feasible": true,
+      "qubo_energy": 26.0,
+      "probability": 0.054568534291283444
+    },
+    {
+      "basis_index": 59,
+      "selection": [
+        true,
+        true,
+        false,
+        true
+      ],
+      "selected_names": [
+        "cache-A",
+        "buffer-B",
+        "scratch-D"
+      ],
+      "memory_used": 6,
+      "utility": 8.0,
+      "feasible": true,
+      "qubo_energy": 253.0,
+      "probability": 0.05083771984268965
+    },
+    {
+      "basis_index": 96,
+      "selection": [
+        false,
+        false,
+        false,
+        false
+      ],
+      "selected_names": [],
+      "memory_used": 0,
+      "utility": -0.0,
+      "feasible": true,
+      "qubo_energy": 29.0,
+      "probability": 0.04738954825041739
+    },
+    {
+      "basis_index": 25,
+      "selection": [
+        true,
+        false,
+        false,
+        true
+      ],
+      "selected_names": [
+        "cache-A",
+        "scratch-D"
+      ],
+      "memory_used": 4,
+      "utility": 5.0,
+      "feasible": true,
+      "qubo_energy": 24.0,
+      "probability": 0.033003646257670355
+    }
+  ],
+  "classical_reference": {
+    "selection": [
+      false,
+      true,
+      true,
+      false
+    ],
+    "selected_names": [
+      "buffer-B",
+      "index-C"
+    ],
+    "qubo_energy": -8.0,
+    "utility": 8.0,
+    "memory_used": 6,
+    "feasible": true
+  },
+  "matches_classical_utility": true,
+  "notes": [
+    "capability probe ok; operational_backends={\"cirq.qsim\":true,\"cirq.simulator\":true,\"pennylane.default_qubit\":true,\"pennylane.lightning_qubit\":true,\"qiskit.aer\":true}; import_errors={}",
+    "cirq.qsim single-precision fidelity 1.000000053",
+    "cirq.qsim single-precision ⟨H⟩ deviation 3.15e-5"
+  ]
+}

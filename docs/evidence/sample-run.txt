@@ -1,0 +1,47 @@
+[atlas] Python multi-framework bridge detected — enabling Qiskit/Cirq/PennyLane backends.
+
+==================== ATLAS workload report ====================
+items: 4   QUBO vars (items+slack): 7   penalty: 29.00
+statevector memory: 2048 bytes
+selected backend: qiskit.aer
+  rationale: selected 'qiskit.aer' (framework=qiskit, gradient=false, exact=true) for n_qubits=7, needs_gradient=false, needs_exact=true
+operational backends: rust.statevector, cirq.qsim, cirq.simulator, pennylane.default_qubit, pennylane.lightning_qubit, qiskit.aer
+
+QAOA depth 2  iterations 527  ⟨H_C⟩=165.905438  final |∇|=1.268e1
+
+-- cross-framework execution (vs native statevector) --
+  backend                             ⟨H⟩         fidelity       ok  note
+  rust.statevector             165.905438   1.000000000000     true  independent native reference
+  cirq.qsim                    165.905407   1.000000052696     true  single-precision / sampled
+  cirq.simulator               165.905438   1.000000000000     true  exact
+  pennylane.default_qubit      165.905438   1.000000000000     true  exact
+  pennylane.lightning_qubit    165.905438   1.000000000000     true  exact
+  qiskit.aer                   165.905438   1.000000000000     true  exact
+  min fidelity: 1.000000000000   max ⟨H⟩ dev: 6.54e-13
+
+-- gradients --
+  rust.statevector             method=parameter_shift  value=165.905438 max|Δ|vs native=0.00e0
+  pennylane.lightning_qubit    method=parameter-shift  value=165.905438 max|Δ|vs native=2.48e-11
+  PennyLane vs native max gradient deviation: 2.48e-11
+  cross-framework consistent: true
+
+-- solution reconstruction --
+  ATLAS recommendation (best feasible): ["cache-A", "buffer-B", "scratch-D"]
+    memory 6/6  utility 8.0  feasible true  P=0.0508
+  argmax candidate: ["buffer-B", "scratch-D"] feasible=true utility=4.0
+  classical optimum: ["buffer-B", "index-C"]  utility 8.0  memory 6  feasible true
+  QAOA recommendation matches classical utility: true
+
+-- notes (honesty log) --
+  • capability probe ok; operational_backends={"cirq.qsim":true,"cirq.simulator":true,"pennylane.default_qubit":true,"pennylane.lightning_qubit":true,"qiskit.aer":true}; import_errors={}
+  • cirq.qsim single-precision fidelity 1.000000053
+  • cirq.qsim single-precision ⟨H⟩ deviation 3.15e-5
+
+-- artifacts --
+  artifacts/events.jsonl
+  artifacts/experiment.json
+  artifacts/report.json
+  artifacts/qsphere.html
+deterministic replay verified: true
+===============================================================
+

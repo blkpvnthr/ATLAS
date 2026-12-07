@@ -1,0 +1,22 @@
+[package]
+name = "atlas-workload"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ATLAS first end-to-end scientific workload: constrained computational memory allocation, orchestrated across native and framework quantum backends."
+
+[dependencies]
+atlas-core.workspace = true
+atlas-opt.workspace = true
+atlas-quantum.workspace = true
+atlas-algorithms.workspace = true
+atlas-twin.workspace = true
+atlas-observatory.workspace = true
+atlas-interop.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]

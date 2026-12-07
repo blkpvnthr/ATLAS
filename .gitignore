@@ -1,0 +1,12 @@
+.env
+/target
+**/*.rs.bk
+Cargo.lock.orig
+.DS_Store
+# Keep Cargo.lock committed for the workspace (reproducibility).
+# Generated experiment artifacts are regenerable; curated samples live in
+# docs/evidence/ and ARE committed as experimental evidence.
+/artifacts/
+__pycache__/
+*.pyc
+.venv

@@ -1,0 +1,22 @@
+[package]
+name = "atlas-interop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ATLAS canonical multi-framework execution interface: Rust-native and subprocess (Qiskit/Cirq/PennyLane) quantum backends under one interoperability contract."
+
+[dependencies]
+atlas-core.workspace = true
+atlas-opt.workspace = true
+atlas-quantum.workspace = true
+atlas-algorithms.workspace = true
+num-complex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+# Integration tests that require the Python env are gated behind the
+# `ATLAS_PYTHON_BRIDGE` env var so the default `cargo test` stays hermetic.

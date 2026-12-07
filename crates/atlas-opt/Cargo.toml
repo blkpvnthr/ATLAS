@@ -1,0 +1,26 @@
+[package]
+name = "atlas-opt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ATLAS optimization models: QUBO, Ising, exact transforms, constraint encoding, and independent classical reference solvers (M1)."
+
+[dependencies]
+atlas-core.workspace = true
+serde.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+proptest.workspace = true
+
+[[bench]]
+name = "solver_bench"
+harness = false
+
+[dev-dependencies.criterion]
+workspace = true

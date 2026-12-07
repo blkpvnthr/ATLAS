@@ -1,0 +1,125 @@
+//! Live operational integration tests for the Python bridge.
+//!
+//! These spawn the real Python worker and execute circuits through Qiskit,
+//! Cirq, and PennyLane. They are **operational integration tests** (distinct
+//! from standalone scientific verification): they prove the Rust runtime can
+//! select and invoke framework backends during execution.
+//!
+//! They are gated behind the `ATLAS_BRIDGE_PYTHON` and `ATLAS_BRIDGE_DIR`
+//! environment variables so the default `cargo test` run stays hermetic (no
+//! Python dependency). Set both to run them, e.g.:
+//!
+//! ```bash
+//! ATLAS_BRIDGE_PYTHON="$PWD/.venv/bin/python" \
+//! ATLAS_BRIDGE_DIR="$PWD/python" \
+//! cargo test -p atlas-interop --test bridge_live -- --nocapture
+//! ```
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use atlas_interop::{
+    executor::probe_capabilities, state_fidelity, BridgeConfig, NativeExecutor, QuantumExecutor,
+    SubprocessExecutor,
+};
+use atlas_opt::{qubo_to_ising, Qubo};
+use atlas_quantum::{Circuit, Gate};
+
+fn config() -> Option<BridgeConfig> {
+    let python = std::env::var("ATLAS_BRIDGE_PYTHON").ok()?;
+    let dir = std::env::var("ATLAS_BRIDGE_DIR").ok()?;
+    Some(BridgeConfig {
+        python_exe: PathBuf::from(python),
+        bridge_dir: PathBuf::from(dir),
+        timeout: Duration::from_secs(60),
+    })
+}
+
+fn bell() -> Circuit {
+    let mut c = Circuit::new(2);
+    c.push(Gate::H { q: 0 }).unwrap();
+    c.push(Gate::Cx {
+        control: 0,
+        target: 1,
+    })
+    .unwrap();
+    c
+}
+
+#[test]
+fn capabilities_report_operational_backends() {
+    let Some(cfg) = config() else {
+        eprintln!("skipping: ATLAS_BRIDGE_PYTHON/ATLAS_BRIDGE_DIR not set");
+        return;
+    };
+    let caps = probe_capabilities(&cfg).expect("capabilities probe");
+    let ops = caps
+        .get("operational_backends")
+        .expect("operational_backends");
+    eprintln!("operational backends: {ops}");
+    assert_eq!(caps.get("ok").and_then(|v| v.as_bool()), Some(true));
+}
+
+#[test]
+fn qiskit_cirq_pennylane_match_native_statevector() {
+    let Some(cfg) = config() else {
+        eprintln!("skipping: bridge env not set");
+        return;
+    };
+    let circuit = bell();
+    let native = NativeExecutor::default();
+    let native_sv = native.run(&circuit, None).unwrap().statevector.unwrap();
+
+    for backend in [
+        "qiskit.aer",
+        "cirq.simulator",
+        "cirq.qsim",
+        "pennylane.default_qubit",
+        "pennylane.lightning_qubit",
+    ] {
+        let exec = SubprocessExecutor::new(backend, cfg.clone());
+        let out = exec
+            .run(&circuit, None)
+            .unwrap_or_else(|e| panic!("{backend}: {e}"));
+        let sv = out.statevector.expect("statevector");
+        let fid = state_fidelity(&native_sv, &sv);
+        eprintln!("{backend:28} fidelity vs native = {fid:.12}");
+        // qsim uses single precision internally; allow a looser bound there.
+        let tol = if backend == "cirq.qsim" { 1e-6 } else { 1e-9 };
+        assert!((fid - 1.0).abs() < tol, "{backend} fidelity {fid}");
+    }
+}
+
+#[test]
+fn pennylane_gradient_matches_native_rust_gradient() {
+    let Some(cfg) = config() else {
+        eprintln!("skipping: bridge env not set");
+        return;
+    };
+    // Ferromagnet J=-1; compare PennyLane parameter-shift grad to Rust.
+    let mut q = Qubo::zeros(2);
+    q.add_quadratic(0, 1, 0.0).unwrap(); // ensure 2 vars
+    let mut ising = qubo_to_ising(&q);
+    ising.j.insert((0, 1), -1.0);
+
+    let gammas = vec![0.3];
+    let betas = vec![0.7];
+
+    let native = NativeExecutor::default();
+    let (nv, ng) = native
+        .qaoa_gradient(&ising, &gammas, &betas, "parameter_shift")
+        .unwrap();
+
+    let pl = SubprocessExecutor::new("pennylane.default_qubit", cfg);
+    let (pv, pg) = pl
+        .qaoa_gradient(&ising, &gammas, &betas, "parameter-shift")
+        .unwrap();
+
+    eprintln!("native value={nv:.10} grad={ng:?}");
+    eprintln!("pennylane value={pv:.10} grad={pg:?}");
+    assert!((nv - pv).abs() < 1e-7, "objective mismatch: {nv} vs {pv}");
+    assert_eq!(ng.len(), pg.len());
+    for (a, b) in ng.iter().zip(pg.iter()) {
+        assert!((a - b).abs() < 1e-6, "gradient mismatch: {a} vs {b}");
+    }
+}

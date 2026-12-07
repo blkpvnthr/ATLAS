@@ -1,0 +1,17 @@
+[package]
+name = "atlas-twin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ATLAS resource-aware quantum digital twin: statevector memory/qubit budgeting and admission control (M3)."
+
+[dependencies]
+atlas-core.workspace = true
+atlas-quantum.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

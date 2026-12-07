@@ -1,0 +1,18 @@
+[package]
+name = "atlas-observatory"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ATLAS Quantum Observatory: versioned runtime event contracts and a bounded asynchronous telemetry bus with backpressure and cancellation (M3)."
+
+[dependencies]
+atlas-core.workspace = true
+atlas-quantum.workspace = true
+serde.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

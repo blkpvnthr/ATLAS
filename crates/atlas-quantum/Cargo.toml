@@ -1,0 +1,26 @@
+[package]
+name = "atlas-quantum"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ATLAS quantum core: circuit IR, exact f64 statevector simulation, in-place gate kernels, state extraction, reduced density matrices, entanglement entropy, and Hamiltonians (M2)."
+
+[dependencies]
+atlas-core.workspace = true
+atlas-opt.workspace = true
+num-complex.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+proptest.workspace = true
+
+[[bench]]
+name = "sim_bench"
+harness = false
+
+[dev-dependencies.criterion]
+workspace = true

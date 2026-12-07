@@ -1,0 +1,10 @@
+# ATLAS multi-framework quantum execution environment.
+# CPU-portable set targeted at macOS ARM64 / Linux ARM64.
+numpy
+scipy
+pennylane
+pennylane-lightning
+qiskit
+qiskit-aer
+cirq-core
+qsimcirq

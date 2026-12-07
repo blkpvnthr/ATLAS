@@ -1,0 +1,27 @@
+[package]
+name = "atlas-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ATLAS command-line runner: executes the end-to-end workload, drives the async telemetry bus, persists provenance, and emits the Q-sphere visualization harness."
+
+[[bin]]
+name = "atlas"
+path = "src/main.rs"
+
+[dependencies]
+atlas-core.workspace = true
+atlas-opt.workspace = true
+atlas-quantum.workspace = true
+atlas-algorithms.workspace = true
+atlas-twin.workspace = true
+atlas-observatory.workspace = true
+atlas-experiment.workspace = true
+atlas-interop.workspace = true
+atlas-workload.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
