@@ -206,6 +206,61 @@ pub fn grover_circuit(n: usize, marked: usize, iterations: usize) -> Circuit {
     c
 }
 
+/// Builds a general Grover gate circuit for a single marked state and any `n`,
+/// using ancilla-assisted multi-controlled-Z. Qubits `0..n` are the search
+/// register; qubits `n..n+mcz_ancillas(n)` are ancillas (restored to `|0⟩`).
+/// Executable on all backends. Returns `(circuit, n_ancilla)`.
+#[must_use]
+pub fn grover_circuit_general(n: usize, marked: usize, iterations: usize) -> (Circuit, usize) {
+    use crate::mcx::{mcz_ancillas, push_mcz};
+    let n_anc = mcz_ancillas(n);
+    let total = n + n_anc;
+    let search: Vec<usize> = (0..n).collect();
+    let ancillas: Vec<usize> = (n..total).collect();
+    let mut c = Circuit::new(total);
+    for &q in &search {
+        c.push(Gate::H { q }).unwrap();
+    }
+    for _ in 0..iterations {
+        // Oracle on the marked state.
+        let flip: Vec<usize> = (0..n).filter(|&q| (marked >> q) & 1 == 0).collect();
+        for &q in &flip {
+            c.push(Gate::X { q }).unwrap();
+        }
+        push_mcz(&mut c, &search, &ancillas);
+        for &q in &flip {
+            c.push(Gate::X { q }).unwrap();
+        }
+        // Diffusion.
+        for &q in &search {
+            c.push(Gate::H { q }).unwrap();
+        }
+        for &q in &search {
+            c.push(Gate::X { q }).unwrap();
+        }
+        push_mcz(&mut c, &search, &ancillas);
+        for &q in &search {
+            c.push(Gate::X { q }).unwrap();
+        }
+        for &q in &search {
+            c.push(Gate::H { q }).unwrap();
+        }
+    }
+    (c, n_anc)
+}
+
+/// Marginal probabilities over the first `n` (search) qubits of a statevector
+/// that also contains ancilla qubits.
+#[must_use]
+pub fn search_marginal(sv: &StateVector, n: usize) -> Vec<f64> {
+    let dim_search = 1usize << n;
+    let mut marg = vec![0.0; dim_search];
+    for (idx, a) in sv.amps.iter().enumerate() {
+        marg[idx & (dim_search - 1)] += a.norm_sqr();
+    }
+    marg
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -243,6 +298,25 @@ mod tests {
         assert!(marked.contains(&res.argmax));
         // Classical exhaustive search would scan all 16; Grover used k queries.
         assert!(res.oracle_queries <= 4);
+    }
+
+    #[test]
+    fn general_ancilla_circuit_matches_native_beyond_three_qubits() {
+        // n=4 and n=5 Grover via ancilla-assisted MCZ, marginal over search
+        // qubits must match the native reference (ancillas restored to |0>).
+        for n in 4..=5 {
+            let marked = (1usize << n) - 2; // |1..10>, a non-trivial pattern
+            let k = optimal_iterations(n, 1);
+            let native = grover_search(n, &[marked], k);
+            let (circ, _n_anc) = grover_circuit_general(n, marked, k);
+            let sv = StateVector::execute(&circ).unwrap();
+            let marg = search_marginal(&sv, n);
+            for (a, b) in native.probabilities.iter().zip(marg.iter()) {
+                assert!((a - b).abs() < 1e-9, "n={n}: native {a} vs gate {b}");
+            }
+            // Success probability on the marked state is high.
+            assert!(marg[marked] > 0.6, "n={n} marked p={}", marg[marked]);
+        }
     }
 
     #[test]

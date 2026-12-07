@@ -155,3 +155,69 @@ fn qft_and_qpe_execute_cross_framework() {
         }
     }
 }
+
+#[test]
+fn grover_general_executes_cross_framework() {
+    let Some(cfg) = config() else {
+        eprintln!("skipping: bridge env not set");
+        return;
+    };
+    use atlas_algorithms::grover::{
+        grover_circuit_general, grover_search, optimal_iterations, search_marginal,
+    };
+    use atlas_quantum::StateVector;
+
+    // n=4 Grover via ancilla-assisted MCZ (6 qubits total) on each framework;
+    // the search-qubit marginal must match the native reference.
+    let n = 4;
+    let marked = 10usize;
+    let k = optimal_iterations(n, 1);
+    let native = grover_search(n, &[marked], k);
+    let (circ, _anc) = grover_circuit_general(n, marked, k);
+    for backend in ["qiskit.aer", "cirq.simulator", "pennylane.default_qubit"] {
+        let exec = SubprocessExecutor::new(backend, cfg.clone());
+        let out = exec
+            .run(&circ, None)
+            .unwrap_or_else(|e| panic!("{backend}: {e}"));
+        let sv = StateVector::from_amplitudes(out.statevector.unwrap()).unwrap();
+        let marg = search_marginal(&sv, n);
+        let dev = native
+            .probabilities
+            .iter()
+            .zip(marg.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
+        eprintln!("grover n=4 {backend:28} max|Δ| vs native = {dev:.2e}");
+        assert!(dev < 1e-7, "{backend} grover marginal dev {dev}");
+    }
+}
+
+#[test]
+fn pennylane_adjoint_matches_parameter_shift_and_native() {
+    let Some(cfg) = config() else {
+        eprintln!("skipping: bridge env not set");
+        return;
+    };
+    use atlas_opt::{qubo_to_ising, Qubo};
+    let mut q = Qubo::zeros(2);
+    q.add_quadratic(0, 1, 0.0).unwrap();
+    let mut ising = qubo_to_ising(&q);
+    ising.j.insert((0, 1), -1.0);
+    let (g, b) = (vec![0.3], vec![0.7]);
+
+    let native = NativeExecutor::default();
+    let (_nv, ng) = native
+        .qaoa_gradient(&ising, &g, &b, "parameter_shift")
+        .unwrap();
+
+    let pl = SubprocessExecutor::new("pennylane.default_qubit", cfg);
+    let (_pv_ps, pg_ps) = pl.qaoa_gradient(&ising, &g, &b, "parameter-shift").unwrap();
+    let (_pv_adj, pg_adj) = pl.qaoa_gradient(&ising, &g, &b, "adjoint").unwrap();
+
+    for ((n_, ps), adj) in ng.iter().zip(pg_ps.iter()).zip(pg_adj.iter()) {
+        eprintln!("native={n_:.10} ps={ps:.10} adjoint={adj:.10}");
+        assert!((n_ - ps).abs() < 1e-6, "param-shift vs native");
+        assert!((n_ - adj).abs() < 1e-6, "adjoint vs native");
+        assert!((ps - adj).abs() < 1e-6, "adjoint vs param-shift");
+    }
+}

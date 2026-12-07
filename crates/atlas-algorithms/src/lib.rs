@@ -21,6 +21,7 @@ pub mod backend;
 pub mod durr_hoyer;
 pub mod gradient;
 pub mod grover;
+pub mod mcx;
 pub mod optimizer;
 pub mod qae;
 pub mod qaoa;
