@@ -1,0 +1,165 @@
+openapi: 3.1.0
+info:
+  title: ATLAS Computational Service
+  version: "atlas.v1"
+  description: >
+    Versioned HTTP + WebSocket API for the ATLAS domain-independent mathematical
+    and scientific computing engine (quantum experiments + generic optimization).
+    Simulation/recommendation only. External execution cost is always $0.00.
+    ATLAS never accesses raw datasets and cannot authorize orders.
+servers:
+  - url: http://127.0.0.1:8099/api/v1
+    description: Local loopback (dev)
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: >
+        Sensitive endpoints require Authorization: Bearer <token>. With a
+        configured ATLAS_API_TOKEN, an exact constant-time match is required;
+        on a loopback dev bind with no token, any present bearer is accepted
+        (upstream gateway trusted). Discovery/health are public. WebSocket auth
+        uses a single-use ticket from POST /ws-ticket (preferred) or, in loopback
+        dev mode, a ?token= query param.
+  schemas:
+    Health:
+      type: object
+      properties:
+        status: { type: string, example: ok }
+        external_cost_budget_usd: { type: number, example: 0.0 }
+        zero_cost_policy: { type: string, example: fail_closed }
+    ExperimentRequest:
+      type: object
+      required: [algorithm, qubits]
+      properties:
+        algorithm:
+          type: string
+          enum: [ghz, bell, qft, qaoa, vqe, grover, custom]
+        qubits: { type: integer, minimum: 1, maximum: 20 }
+        params: { type: object, additionalProperties: true }
+        backend:
+          type: string
+          description: >
+            native | rust.statevector | qiskit.aer | cirq.simulator | cirq.qsim |
+            pennylane.default_qubit | pennylane.lightning_qubit. A framework
+            backend requires the Python bridge to be configured; it is never
+            silently replaced by native.
+        representation:
+          type: string
+          enum: [auto, exact_statevector, complex32, metal_gpu, density_matrix, mps]
+        seed: { type: integer }
+        shots: { type: integer }
+        record_layers: { type: boolean, default: true }
+        idempotency_key: { type: string }
+    OptimizationRequest:
+      type: object
+      required: [workload, objective]
+      properties:
+        contract: { type: string, example: atlas.optimize.v1 }
+        workload:
+          type: string
+          enum: [feature_selection, temporal_window, latent_representation, clustering,
+                 hyperparameter, kernel, variational_predictive, expert_weight,
+                 multi_objective, constrained_allocation, resource_optimization, algorithm_selection]
+        experiment_id: { type: string }
+        objective:
+          oneOf:
+            - $ref: '#/components/schemas/FeatureSelectionObjective'
+            - type: object
+          description: Declarative objective (feature_selection | qubo | expert_weight | registered). No caller code is executed.
+        permitted_algorithms:
+          type: array
+          items: { type: string, enum: [exact, greedy, simulated_annealing, qaoa] }
+        dataset_fingerprint: { type: string }
+        budgets:
+          type: object
+          properties:
+            external_spend_usd: { type: number, enum: [0.0], description: MUST be 0.0 }
+        seed: { type: integer }
+        idempotency_key: { type: string }
+    FeatureSelectionObjective:
+      type: object
+      required: [type, relevance]
+      properties:
+        type: { type: string, enum: [feature_selection] }
+        relevance: { type: array, items: { type: number } }
+        redundancy: { type: array, items: { type: array, items: { type: number } } }
+        cost: { type: array, items: { type: number } }
+        lambda_redundancy: { type: number }
+        lambda_cost: { type: number }
+        cardinality: { type: integer }
+        lambda_cardinality: { type: number }
+        mandatory: { type: array, items: { type: integer } }
+        excluded: { type: array, items: { type: integer } }
+    SubmitAccepted:
+      type: object
+      properties:
+        run_id: { type: string }
+        status: { type: string, example: submitted }
+    RunRecord:
+      type: object
+      properties:
+        run_id: { type: string }
+        kind: { type: string, enum: [experiment, optimization] }
+        status:
+          type: string
+          enum: [submitted, validating, queued, running, verifying, completed, failed, cancelled, rejected]
+        created_ms: { type: integer }
+        updated_ms: { type: integer }
+        error: { type: object, nullable: true }
+        result: { type: object, nullable: true }
+    Event:
+      type: object
+      properties:
+        seq: { type: integer }
+        run_id: { type: string }
+        ts_ms: { type: integer }
+        schema: { type: string, example: atlas.v1 }
+        kind: { type: string, enum: [status, layer, trajectory, verification, evidence, log, error, completed] }
+        payload: { type: object }
+paths:
+  /health:
+    get: { summary: Liveness + zero-cost attestation, security: [], responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } } } } }
+  /version: { get: { summary: Engine + contract versions, security: [], responses: { '200': { description: ok } } } }
+  /algorithms: { get: { summary: Algorithm registry, security: [], responses: { '200': { description: ok } } } }
+  /backends: { get: { summary: Provider catalog + policy-authorized backends (local sim only), security: [], responses: { '200': { description: ok } } } }
+  /hardware: { get: { summary: CPU/SIMD/Metal (probed vs operational), security: [], responses: { '200': { description: ok } } } }
+  /representations: { get: { summary: Simulation representations + maturity, security: [], responses: { '200': { description: ok } } } }
+  /claims: { get: { summary: Scientific claims + STRIX status (generic; not a runtime dependency), security: [], responses: { '200': { description: ok } } } }
+  /optimize/capabilities: { get: { summary: Optimization workload families, security: [], responses: { '200': { description: ok } } } }
+  /telemetry: { get: { summary: Queue/worker telemetry, responses: { '200': { description: ok } } } }
+  /ws-ticket: { post: { summary: Mint a single-use WebSocket ticket (30s TTL), responses: { '200': { description: '{ ticket, ttl_s }' } } } }
+  /experiments:
+    post:
+      summary: Submit a quantum experiment
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ExperimentRequest' } } } }
+      responses:
+        '202': { description: accepted, content: { application/json: { schema: { $ref: '#/components/schemas/SubmitAccepted' } } } }
+        '400': { description: invalid (unknown algorithm, bad params, unavailable framework backend) }
+        '401': { description: unauthorized }
+  /experiments/validate:
+    post: { summary: Validate an experiment without running, requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ExperimentRequest' } } } }, responses: { '200': { description: '{ valid, n_qubits, gate_count }' } } }
+  /optimize:
+    post:
+      summary: Submit a generic optimization workload
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/OptimizationRequest' } } } }
+      responses:
+        '202': { description: accepted, content: { application/json: { schema: { $ref: '#/components/schemas/SubmitAccepted' } } } }
+        '400': { description: 'invalid; nonzero external_spend_usd rejected (code nonzero_budget)' }
+  /runs:
+    get: { summary: Recent runs, parameters: [ { name: limit, in: query, schema: { type: integer, default: 50 } } ], responses: { '200': { description: '{ runs: RunRecord[] }' } } }
+  /runs/{id}:
+    get: { summary: Run record, parameters: [ { name: id, in: path, required: true, schema: { type: string } } ], responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/RunRecord' } } } }, '404': { description: not found } } }
+  /runs/{id}/cancel:
+    post: { summary: Request cancellation, parameters: [ { name: id, in: path, required: true, schema: { type: string } } ], responses: { '200': { description: '{ run_id, cancellation_requested }' } } }
+  /runs/{id}/events:
+    get:
+      summary: WebSocket event stream (upgrade) — buffered replay on reconnect, closes after a terminal event
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: ticket, in: query, schema: { type: string }, description: single-use ticket from /ws-ticket (preferred) }
+        - { name: token, in: query, schema: { type: string }, description: raw bearer (loopback dev mode only) }
+      responses: { '101': { description: switching protocols }, '401': { description: unauthorized } }
