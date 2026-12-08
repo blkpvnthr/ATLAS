@@ -10,5 +10,14 @@ See :class:`AtlasConnector`.
 """
 
 from .connector import AtlasConnector, AtlasError, feature_selection_request
+from .jobs import JobRegistry, OptimizationJob, OptimizationResult, RunState
 
-__all__ = ["AtlasConnector", "AtlasError", "feature_selection_request"]
+__all__ = [
+    "AtlasConnector",
+    "AtlasError",
+    "feature_selection_request",
+    "JobRegistry",
+    "OptimizationJob",
+    "OptimizationResult",
+    "RunState",
+]
