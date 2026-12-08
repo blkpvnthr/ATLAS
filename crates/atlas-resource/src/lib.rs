@@ -27,6 +27,7 @@ pub mod compression;
 pub mod dataset;
 pub mod observatory;
 pub mod placement;
+pub mod quantum;
 pub mod scheduling;
 pub mod unified;
 

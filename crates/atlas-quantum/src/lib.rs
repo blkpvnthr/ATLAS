@@ -16,6 +16,7 @@ pub mod extract;
 pub mod gate;
 pub mod hamiltonian;
 pub mod linalg;
+pub mod noise;
 pub mod pauli;
 pub mod statevector;
 

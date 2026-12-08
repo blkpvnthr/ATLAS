@@ -12,6 +12,7 @@ members = [
     "crates/atlas-workload",
     "crates/atlas-meta",
     "crates/atlas-resource",
+    "crates/atlas-provider",
     "crates/atlas-cli",
 ]
 
@@ -36,6 +37,7 @@ atlas-experiment = { path = "crates/atlas-experiment" }
 atlas-workload = { path = "crates/atlas-workload" }
 atlas-meta = { path = "crates/atlas-meta" }
 atlas-resource = { path = "crates/atlas-resource" }
+atlas-provider = { path = "crates/atlas-provider" }
 
 # External
 num-complex = { version = "0.4", features = ["serde"] }

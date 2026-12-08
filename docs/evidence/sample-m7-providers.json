@@ -1,0 +1,145 @@
+{
+  "authorized": [
+    "rust.statevector",
+    "qiskit.aer",
+    "cirq.simulator",
+    "cirq.qsim",
+    "pennylane.default_qubit",
+    "pennylane.lightning_qubit"
+  ],
+  "rejected": [
+    [
+      "ibm.hardware",
+      "physical quantum execution is disabled (requires explicit authorization)"
+    ],
+    [
+      "google.hardware",
+      "physical quantum execution is disabled (requires explicit authorization)"
+    ],
+    [
+      "amazon.braket",
+      "cloud simulation is disabled"
+    ],
+    [
+      "dwave.leap",
+      "physical quantum execution is disabled (requires explicit authorization)"
+    ]
+  ],
+  "capabilities": [
+    {
+      "backend_id": "rust.statevector",
+      "max_qubits": 26,
+      "native_gates": [
+        "h",
+        "x",
+        "y",
+        "z",
+        "rx",
+        "ry",
+        "rz",
+        "cx",
+        "cz",
+        "cp"
+      ],
+      "supports_mid_measurement": true,
+      "supports_noise": true,
+      "physical": false
+    },
+    {
+      "backend_id": "qiskit.aer",
+      "max_qubits": 26,
+      "native_gates": [
+        "h",
+        "x",
+        "y",
+        "z",
+        "rx",
+        "ry",
+        "rz",
+        "cx",
+        "cz",
+        "cp"
+      ],
+      "supports_mid_measurement": false,
+      "supports_noise": false,
+      "physical": false
+    },
+    {
+      "backend_id": "cirq.simulator",
+      "max_qubits": 26,
+      "native_gates": [
+        "h",
+        "x",
+        "y",
+        "z",
+        "rx",
+        "ry",
+        "rz",
+        "cx",
+        "cz",
+        "cp"
+      ],
+      "supports_mid_measurement": false,
+      "supports_noise": false,
+      "physical": false
+    },
+    {
+      "backend_id": "cirq.qsim",
+      "max_qubits": 26,
+      "native_gates": [
+        "h",
+        "x",
+        "y",
+        "z",
+        "rx",
+        "ry",
+        "rz",
+        "cx",
+        "cz",
+        "cp"
+      ],
+      "supports_mid_measurement": false,
+      "supports_noise": false,
+      "physical": false
+    },
+    {
+      "backend_id": "pennylane.default_qubit",
+      "max_qubits": 26,
+      "native_gates": [
+        "h",
+        "x",
+        "y",
+        "z",
+        "rx",
+        "ry",
+        "rz",
+        "cx",
+        "cz",
+        "cp"
+      ],
+      "supports_mid_measurement": false,
+      "supports_noise": true,
+      "physical": false
+    },
+    {
+      "backend_id": "pennylane.lightning_qubit",
+      "max_qubits": 26,
+      "native_gates": [
+        "h",
+        "x",
+        "y",
+        "z",
+        "rx",
+        "ry",
+        "rz",
+        "cx",
+        "cz",
+        "cp"
+      ],
+      "supports_mid_measurement": false,
+      "supports_noise": true,
+      "physical": false
+    }
+  ],
+  "physical_verified": false
+}

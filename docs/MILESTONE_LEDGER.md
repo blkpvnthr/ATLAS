@@ -25,6 +25,7 @@ Maturity levels:
 | **M5** | `atlas-meta`: workload characterization, capability/resource model, stochastic performance inference, multi-objective strategy optimization, Bronze/Silver/Gold evidence, adaptive feedback loop, adaptive-vs-fixed experiment. `docs/M5_REPORT.md`. | **VERIFIED** (113 tests) |
 | **M5.1** | Persistent multi-framework workers (frameworks import once) + real per-backend execution/latency; statistical convergence (Student-t/quantile/bootstrap/robust); experimental quantum kernel. `docs/M6_REPORT.md §2`. | **VERIFIED** (122 tests) |
 | **M6** | `atlas-resource`: read-only system observatory, dataset characterization, real-codec compression optimizer, memory allocation, storage placement, scheduling, cache, unified cycle. `docs/M6_REPORT.md`. | **VERIFIED** (144 tests) |
+| **M7** | `atlas-provider` zero-cost fail-closed policy + provider classification (Braket/D-Wave disabled) + hardware-readiness contracts; concurrent worker pool; M6.1 QAOA=DP convergence; noise-aware trajectory sim. `docs/M7_REPORT.md`. Budget $0.00 enforced. | **VERIFIED** (165 tests) |
 | Multi-framework | Operational Qiskit/Cirq/PennyLane backends via interop contract, deterministic selection, cross-framework verification | **OPERATIONAL** |
 | Workload | End-to-end constrained memory allocation across all backends | **OPERATIONAL** |
 | Observatory | Backend event contracts + isolated Q-sphere validation harness | **VERIFIED (backend) / SCAFFOLDED (harness)** |

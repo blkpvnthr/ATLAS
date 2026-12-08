@@ -54,6 +54,7 @@ dependencies = [
  "atlas-meta",
  "atlas-observatory",
  "atlas-opt",
+ "atlas-provider",
  "atlas-quantum",
  "atlas-resource",
  "atlas-twin",
@@ -137,6 +138,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "atlas-provider"
+version = "0.1.0"
+dependencies = [
+ "atlas-core",
+ "atlas-quantum",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "atlas-quantum"
 version = "0.1.0"
 dependencies = [
@@ -145,6 +156,8 @@ dependencies = [
  "criterion",
  "num-complex",
  "proptest",
+ "rand 0.8.8",
+ "rand_chacha",
  "serde",
  "serde_json",
 ]
@@ -153,6 +166,10 @@ dependencies = [
 name = "atlas-resource"
 version = "0.1.0"
 dependencies = [
+ "atlas-algorithms",
+ "atlas-core",
+ "atlas-opt",
+ "atlas-quantum",
  "flate2",
  "lz4_flex",
  "serde",

@@ -280,6 +280,56 @@ fn run_algorithms_demo(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn run_providers(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    use atlas_provider::{readiness, standard_catalog, CostPolicy};
+    let catalog = standard_catalog();
+    let policy = CostPolicy::default();
+    let report = readiness(&catalog, &policy);
+    println!(
+        "[atlas] Zero-cost quantum provider policy (max budget ${:.2})\n",
+        policy.max_budget_usd
+    );
+    println!("  provider catalog:");
+    for p in &catalog {
+        let mark = if p.enabled {
+            "✓ enabled "
+        } else {
+            "✗ disabled"
+        };
+        println!(
+            "    {mark} {:<24} [{:?}] — {}",
+            p.id, p.cost_class, p.status
+        );
+    }
+    println!(
+        "\n  authorized for execution (zero-cost): {}",
+        report.authorized.join(", ")
+    );
+    println!("  rejected:");
+    for (id, reason) in &report.rejected {
+        println!("    {id:<20} → {reason}");
+    }
+    println!(
+        "\n  physical hardware classified verified: {}",
+        report.physical_verified
+    );
+    std::fs::create_dir_all(out)?;
+    std::fs::write(
+        out.join("providers.json"),
+        serde_json::to_string_pretty(&report)?,
+    )?;
+    std::fs::write(
+        out.join("provider_catalog.json"),
+        serde_json::to_string_pretty(&catalog)?,
+    )?;
+    println!(
+        "\n-- artifacts --\n  {}\n  {}",
+        out.join("providers.json").display(),
+        out.join("provider_catalog.json").display()
+    );
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Subcommand: `atlas algorithms` runs the M4 multi-algorithm demonstration.
     if std::env::args().nth(1).as_deref() == Some("algorithms") {
@@ -292,6 +342,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Subcommand: `atlas resource` runs the M6 resource-optimization cycle.
     if std::env::args().nth(1).as_deref() == Some("resource") {
         return resource_demo::run(Path::new("artifacts"));
+    }
+    // Subcommand: `atlas providers` shows the zero-cost policy + readiness.
+    if std::env::args().nth(1).as_deref() == Some("providers") {
+        return run_providers(Path::new("artifacts"));
     }
 
     let args = parse_args();

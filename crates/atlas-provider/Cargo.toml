@@ -1,0 +1,17 @@
+[package]
+name = "atlas-provider"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ATLAS zero-cost quantum provider policy: fail-closed financial budget enforcement, provider availability classification, and provider-independent hardware-readiness execution contracts (M7). No billable execution; local simulation only by default."
+
+[dependencies]
+atlas-core.workspace = true
+atlas-quantum.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

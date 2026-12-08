@@ -9,6 +9,10 @@ rust-version.workspace = true
 description = "ATLAS autonomous resource optimization: system observatory, dataset characterization, compression/memory/storage/scheduling/cache optimizers, and the unified resource-optimization cycle (M6). Recommendation + controlled-experiment mode only."
 
 [dependencies]
+atlas-core.workspace = true
+atlas-opt.workspace = true
+atlas-quantum.workspace = true
+atlas-algorithms.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 lz4_flex.workspace = true

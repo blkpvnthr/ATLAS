@@ -20,6 +20,7 @@
 
 pub mod executor;
 pub mod persistent;
+pub mod pool;
 pub mod protocol;
 pub mod registry;
 
@@ -28,6 +29,7 @@ pub use executor::{
     QuantumExecutor, SubprocessExecutor,
 };
 pub use persistent::PersistentWorker;
+pub use pool::{PoolWorker, WorkerPool};
 pub use protocol::{
     ErrorPayload, ExecutionRequest, ExecutionResponse, IsingPayload, Provenance, QaoaParams,
     RequestKind, StatevectorPayload, CONTRACT_VERSION,
