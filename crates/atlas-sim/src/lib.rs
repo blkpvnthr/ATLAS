@@ -14,7 +14,9 @@
 #![warn(missing_docs)]
 
 pub mod density_matrix;
+pub mod dispatch;
 pub mod hw;
+pub mod precision;
 pub mod representation;
 
 pub use density_matrix::DensityMatrix;

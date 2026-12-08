@@ -287,3 +287,132 @@ mod placement_tests {
         );
     }
 }
+
+/// Solves task→machine scheduling via a QUBO → QAOA (native, $0): one binary
+/// per (task, machine), one-hot assignment, minimizing the load-balancing
+/// objective `Σ_m (Σ_t dur_t x_{t,m})²` (which drives makespan down). Returns
+/// `(assignment, makespan)`. Validated by the caller against exhaustive minimum
+/// makespan.
+///
+/// # Errors
+/// Propagates problem/encoding/QAOA errors.
+pub fn schedule_qaoa(
+    durations: &[f64],
+    machines: usize,
+    depth: usize,
+) -> atlas_core::Result<(Vec<usize>, f64)> {
+    let nt = durations.len();
+    let nm = machines;
+    let nvar = nt * nm;
+    let idx = |t: usize, m: usize| t * nm + m;
+
+    // Objective: Σ_m (Σ_t dur_t x_{t,m})². Diagonal dur² folds into linear
+    // (x²=x); off-diagonal pairs contribute 2·dur_t·dur_t'.
+    let mut linear = vec![0.0; nvar];
+    let mut quadratic = Vec::new();
+    for m in 0..nm {
+        for t in 0..nt {
+            linear[idx(t, m)] += durations[t] * durations[t];
+            for t2 in (t + 1)..nt {
+                quadratic.push(((idx(t, m), idx(t2, m)), 2.0 * durations[t] * durations[t2]));
+            }
+        }
+    }
+    let objective = Objective {
+        linear,
+        quadratic,
+        constant: 0.0,
+        sense: Sense::Minimize,
+    };
+
+    // One-hot: each task on exactly one machine.
+    let mut constraints = Vec::new();
+    for t in 0..nt {
+        let mut coeffs = vec![0.0; nvar];
+        for m in 0..nm {
+            coeffs[idx(t, m)] = 1.0;
+        }
+        constraints.push(LinearConstraint {
+            coeffs,
+            relation: Relation::Eq,
+            rhs: 1.0,
+            label: format!("task-{t}-onehot"),
+        });
+    }
+
+    let problem = OptimizationProblem::new(nvar, vec![], objective, constraints)?;
+    let encoding = encode(&problem, &EncodeConfig::default())?;
+    let ising = qubo_to_ising(&encoding.qubo);
+    let qaoa = Qaoa {
+        depth,
+        ..Default::default()
+    };
+    let res = qaoa.run(&ising, &StatevectorBackend, &mut NullObserver)?;
+
+    let makespan = |assign: &[usize]| -> f64 {
+        let mut load = vec![0.0; nm];
+        for (t, &m) in assign.iter().enumerate() {
+            load[m] += durations[t];
+        }
+        load.into_iter().fold(0.0, f64::max)
+    };
+
+    // Reconstruct the min-makespan feasible assignment from top basis states.
+    let mut probs: Vec<(usize, f64)> = res.probabilities.iter().copied().enumerate().collect();
+    probs.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+    let mut best: Option<(Vec<usize>, f64)> = None;
+    for (basis, _) in probs.into_iter().take(64) {
+        let ext: Vec<bool> = (0..ising.n).map(|q| (basis >> q) & 1 == 1).collect();
+        let sel = encoding.project(&ext);
+        if !problem.feasibility(&sel, TOL).feasible {
+            continue;
+        }
+        let mut assign = vec![0usize; nt];
+        for t in 0..nt {
+            for m in 0..nm {
+                if sel[idx(t, m)] {
+                    assign[t] = m;
+                }
+            }
+        }
+        let ms = makespan(&assign);
+        if best.as_ref().map(|b| ms < b.1).unwrap_or(true) {
+            best = Some((assign, ms));
+        }
+    }
+    Ok(best.unwrap_or((vec![0; nt], f64::INFINITY)))
+}
+
+#[cfg(test)]
+mod scheduling_tests {
+    use super::*;
+
+    fn exhaustive_min_makespan(durations: &[f64], nm: usize) -> f64 {
+        let nt = durations.len();
+        let total = (nm as u64).pow(nt as u32);
+        let mut best = f64::INFINITY;
+        for code in 0..total {
+            let mut c = code;
+            let mut load = vec![0.0; nm];
+            for &d in durations {
+                load[(c % nm as u64) as usize] += d;
+                c /= nm as u64;
+            }
+            best = best.min(load.into_iter().fold(0.0, f64::max));
+        }
+        best
+    }
+
+    #[test]
+    fn scheduling_qaoa_matches_optimal_makespan() {
+        let durations = vec![3.0, 2.0, 2.0];
+        let nm = 2;
+        let opt = exhaustive_min_makespan(&durations, nm); // = 4.0
+        let (assign, ms) = schedule_qaoa(&durations, nm, 3).unwrap();
+        assert_eq!(assign.len(), 3);
+        assert!(
+            (ms - opt).abs() < 1e-9,
+            "qaoa makespan {ms} vs optimal {opt}"
+        );
+    }
+}
