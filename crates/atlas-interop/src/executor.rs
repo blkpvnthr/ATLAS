@@ -310,6 +310,16 @@ impl SubprocessExecutor {
     }
 }
 
+/// Public wrapper around the response→outcome conversion (used by the
+/// persistent worker).
+///
+/// # Errors
+/// [`AtlasError::InvalidArgument`] if the backend reported an error;
+/// [`AtlasError::Serialization`] if the response is missing provenance.
+pub fn outcome_from_response_pub(resp: ExecutionResponse) -> Result<ExecutionOutcome> {
+    outcome_from_response(resp)
+}
+
 fn outcome_from_response(resp: ExecutionResponse) -> Result<ExecutionOutcome> {
     if !resp.ok {
         let err = resp

@@ -26,6 +26,7 @@ pub mod optimizer;
 pub mod qae;
 pub mod qaoa;
 pub mod qft;
+pub mod qkernel;
 pub mod qpe;
 pub mod registry;
 pub mod vqe;

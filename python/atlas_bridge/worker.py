@@ -246,10 +246,45 @@ def handle(req: dict[str, Any]) -> dict[str, Any]:
         )
 
 
+def _serve() -> int:
+    """Persistent worker loop (M5.1.1).
+
+    Reads newline-delimited JSON requests from stdin and writes one
+    newline-delimited JSON response per request to stdout, keeping framework
+    imports warm across requests (they stay cached in ``sys.modules``). A
+    ``{"request": "shutdown"}`` message or EOF exits gracefully.
+    """
+    # Announce readiness so the Rust runtime can detect a healthy start.
+    sys.stdout.write(json.dumps({"ready": True, "contract_version": CONTRACT_VERSION}) + "\n")
+    sys.stdout.flush()
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+        except json.JSONDecodeError as e:  # noqa: PERF203
+            sys.stdout.write(json.dumps(_error("", "bad_json", str(e))) + "\n")
+            sys.stdout.flush()
+            continue
+        if req.get("request") == "shutdown":
+            sys.stdout.write(json.dumps({"ok": True, "shutdown": True}) + "\n")
+            sys.stdout.flush()
+            return 0
+        resp = handle(req)
+        sys.stdout.write(json.dumps(resp) + "\n")
+        sys.stdout.flush()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="ATLAS quantum execution worker")
     parser.add_argument("--request", help="path to a JSON request file (default: stdin)")
+    parser.add_argument("--serve", action="store_true", help="run the persistent worker loop")
     args = parser.parse_args(argv)
+
+    if args.serve:
+        return _serve()
 
     if args.request:
         with open(args.request, "r", encoding="utf-8") as fh:

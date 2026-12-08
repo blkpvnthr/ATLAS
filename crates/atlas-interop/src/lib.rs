@@ -19,6 +19,7 @@
 #![warn(missing_docs)]
 
 pub mod executor;
+pub mod persistent;
 pub mod protocol;
 pub mod registry;
 
@@ -26,6 +27,7 @@ pub use executor::{
     probe_capabilities, AnyExecutor, BridgeConfig, ExecutionOutcome, NativeExecutor,
     QuantumExecutor, SubprocessExecutor,
 };
+pub use persistent::PersistentWorker;
 pub use protocol::{
     ErrorPayload, ExecutionRequest, ExecutionResponse, IsingPayload, Provenance, QaoaParams,
     RequestKind, StatevectorPayload, CONTRACT_VERSION,

@@ -221,3 +221,49 @@ fn pennylane_adjoint_matches_parameter_shift_and_native() {
         assert!((ps - adj).abs() < 1e-6, "adjoint vs param-shift");
     }
 }
+
+#[test]
+fn persistent_worker_warm_execution_and_per_backend_latency() {
+    let Some(cfg) = config() else {
+        eprintln!("skipping: bridge env not set");
+        return;
+    };
+    use atlas_algorithms::qft::qft_circuit;
+    use atlas_interop::PersistentWorker;
+    use std::time::Instant;
+
+    let circ = qft_circuit(5);
+    let native = NativeExecutor::default()
+        .run(&circ, None)
+        .unwrap()
+        .statevector
+        .unwrap();
+
+    let mut worker = PersistentWorker::spawn(cfg).expect("spawn persistent worker");
+    assert!(worker.is_healthy());
+
+    for backend in [
+        "qiskit.aer",
+        "cirq.simulator",
+        "pennylane.default_qubit",
+        "pennylane.lightning_qubit",
+    ] {
+        // Cold (first call on this backend) vs warm (subsequent) latency.
+        let t0 = Instant::now();
+        let first = worker.run(backend, &circ, None).unwrap();
+        let cold = t0.elapsed().as_secs_f64() * 1000.0;
+        let mut warm_total = 0.0;
+        let reps = 5;
+        for _ in 0..reps {
+            let t = Instant::now();
+            let _ = worker.run(backend, &circ, None).unwrap();
+            warm_total += t.elapsed().as_secs_f64() * 1000.0;
+        }
+        let warm = warm_total / reps as f64;
+        let fid = state_fidelity(&native, &first.statevector.unwrap());
+        eprintln!("{backend:28} cold={cold:7.2}ms warm={warm:7.3}ms fidelity={fid:.12}");
+        assert!((fid - 1.0).abs() < 1e-9, "{backend} fidelity {fid}");
+    }
+    assert!(worker.is_healthy());
+    worker.shutdown();
+}

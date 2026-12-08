@@ -29,6 +29,7 @@ pub mod engine;
 pub mod experiment;
 pub mod memory;
 pub mod perf;
+pub mod stats;
 pub mod strategy;
 
 pub use capability::{compatible, compatible_algorithms, estimate, ResourceEstimate};
@@ -37,6 +38,7 @@ pub use engine::{ExecutionObservation, Executor, MetaDecision, MetaEngine};
 pub use experiment::{compare_adaptive_vs_fixed, ComparisonReport, TrialResult};
 pub use memory::{EvidenceRecord, EvidenceStore, PromotionCriteria, Tier};
 pub use perf::{EmpiricalStat, PerformanceStore, Prediction};
+pub use stats::{t_crit_95, SampleSeries};
 pub use strategy::{
     optimize, pareto_front, ExecutionStrategy, HardConstraints, Objectives, OptimizationOutcome,
     Rejection, Weights,
