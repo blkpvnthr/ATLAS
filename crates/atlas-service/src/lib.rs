@@ -20,6 +20,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod compute;
 pub mod discovery;
 pub mod engine;
 pub mod http;

@@ -79,6 +79,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/experiments", post(submit_experiment))
         .route("/api/v1/experiments/validate", post(validate_experiment))
         .route("/api/v1/optimize", post(submit_optimization))
+        .route("/api/v1/compute/kernel", post(compute_kernel))
+        .route("/api/v1/compute/variational", post(compute_variational))
         .route("/api/v1/runs", get(list_runs))
         .route("/api/v1/runs/{id}", get(get_run))
         .route("/api/v1/runs/{id}/cancel", post(cancel_run))
@@ -222,6 +224,64 @@ async fn submit_optimization(
         Json(json!({ "run_id": id, "status": "submitted" })),
     )
         .into_response()
+}
+
+#[derive(Debug, Deserialize)]
+struct KernelReq {
+    data: Vec<Vec<f64>>,
+    #[serde(default)]
+    reps: Option<usize>,
+}
+
+async fn compute_kernel(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<KernelReq>,
+) -> Response {
+    if let Err(r) = guard(&headers, &state) {
+        return r;
+    }
+    match crate::compute::quantum_kernel_compute(&req.data, req.reps.unwrap_or(2)) {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "code": e.code, "message": e.message })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct VariationalReq {
+    n: usize,
+    terms: Value,
+    #[serde(default)]
+    layers: Option<usize>,
+    #[serde(default)]
+    iters: Option<usize>,
+}
+
+async fn compute_variational(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<VariationalReq>,
+) -> Response {
+    if let Err(r) = guard(&headers, &state) {
+        return r;
+    }
+    match crate::compute::variational_compute(
+        req.n,
+        &req.terms,
+        req.layers.unwrap_or(2),
+        req.iters.unwrap_or(400),
+    ) {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "code": e.code, "message": e.message })),
+        )
+            .into_response(),
+    }
 }
 
 #[derive(Debug, Deserialize)]

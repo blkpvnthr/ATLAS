@@ -306,3 +306,99 @@ async fn feature_selection_optimization_completes_optimally() {
     let sel = obs["solution"]["selected_features"].as_array().unwrap();
     assert_eq!(sel.len(), 2);
 }
+
+async fn post_json(st: &AppState, path: &str, body: Value) -> (StatusCode, Value) {
+    let resp = build_router(st.clone())
+        .oneshot(
+            Request::post(path)
+                .header("content-type", "application/json")
+                .header("authorization", "Bearer dev")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = resp.status();
+    (status, body_json(resp).await)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn quantum_kernel_endpoint_is_psd_symmetric() {
+    let st = state();
+    let (status, j) = post_json(
+        &st,
+        "/api/v1/compute/kernel",
+        json!({ "data": [[0.1, 0.2], [0.9, 0.1], [0.3, 0.8]], "reps": 2 }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(j["m"], 3);
+    assert_eq!(j["symmetric"], true);
+    assert_eq!(j["psd"], true);
+    assert_eq!(j["quantum_kernel"].as_array().unwrap().len(), 9);
+    assert_eq!(j["cost_usd"], 0.0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn variational_endpoint_matches_exact_ground() {
+    let st = state();
+    // H = Z on 1 qubit → ground energy -1.
+    let (status, j) = post_json(
+        &st,
+        "/api/v1/compute/variational",
+        json!({ "n": 1, "terms": [{ "coeff": 1.0, "ops": [[0, "Z"]] }] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!((j["exact_ground"].as_f64().unwrap() - (-1.0)).abs() < 1e-9);
+    assert!(
+        j["error"].as_f64().unwrap() < 1e-3,
+        "VQE error {}",
+        j["error"]
+    );
+    assert_eq!(j["verdict"], "Verified");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn continuous_optimization_reaches_known_optimum() {
+    let st = state();
+    let (status, acc) = post_json(
+        &st,
+        "/api/v1/optimize",
+        json!({ "workload": "hyperparameter",
+                "objective": { "type": "continuous", "spec": { "form": "sphere", "dim": 3 } } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let r = poll_until_terminal(&st, acc["run_id"].as_str().unwrap()).await;
+    assert_eq!(r["status"], "completed");
+    let obs = &r["result"]["observables"];
+    assert_eq!(obs["selected_algorithm"], "nelder_mead_multistart");
+    assert!(obs["optimality_gap"].as_f64().unwrap() < 1e-5);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn multi_objective_returns_pareto_front() {
+    let st = state();
+    let (status, acc) = post_json(
+        &st,
+        "/api/v1/optimize",
+        json!({ "workload": "multi_objective",
+                "objective": { "type": "multi_objective", "spec": {
+                    "n_vars": 4,
+                    "objectives": [
+                        { "name": "a", "coeffs": [4.0,3.0,2.0,1.0], "sense": "maximize" },
+                        { "name": "b", "coeffs": [1.0,2.0,3.0,4.0], "sense": "maximize" }
+                    ],
+                    "cardinality": 2 } } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let r = poll_until_terminal(&st, acc["run_id"].as_str().unwrap()).await;
+    assert_eq!(r["status"], "completed");
+    let front = r["result"]["observables"]["solution"]["pareto_front"]
+        .as_array()
+        .unwrap();
+    assert!(!front.is_empty(), "non-empty Pareto front");
+    assert_eq!(r["result"]["observables"]["constraints_satisfied"], true);
+}

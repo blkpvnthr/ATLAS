@@ -21,8 +21,10 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod continuous;
 pub mod contract;
 pub mod feature_selection;
+pub mod multi_objective;
 pub mod solver;
 pub mod temporal;
 

@@ -148,6 +148,16 @@ pub enum Objective {
         #[serde(default)]
         params: serde_json::Value,
     },
+    /// General continuous optimization (§6).
+    Continuous {
+        /// The declarative continuous form.
+        spec: crate::continuous::ContinuousForm,
+    },
+    /// Constrained multi-objective optimization (§6).
+    MultiObjective {
+        /// The multi-objective problem.
+        spec: crate::multi_objective::MultiObjectiveSpec,
+    },
 }
 
 /// Resource / policy budgets (§5).

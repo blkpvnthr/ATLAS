@@ -300,6 +300,50 @@ pub fn solve(req: &OptimizationRequest) -> OptimizationResult {
         Objective::Registered { handler, params } => {
             return solve_registered(req, handler, params, result);
         }
+        Objective::Continuous { spec } => {
+            let c = crate::continuous::solve_continuous(spec, req.seed.unwrap_or(0));
+            result.selected_algorithm = "nelder_mead_multistart".into();
+            result.selection_rationale =
+                "multi-restart Nelder–Mead on a declared continuous form".into();
+            result.solution = json!({ "x": c.x });
+            result.objective_value = c.value;
+            result.optimality_gap = c.optimality_gap;
+            result.convergence = if c.optimality_gap.map(|g| g < 1e-6).unwrap_or(false) {
+                Convergence::Optimal
+            } else {
+                Convergence::Converged
+            };
+            result.trajectory = c
+                .trajectory
+                .iter()
+                .enumerate()
+                .map(|(i, &v)| TrajectoryPoint {
+                    iter: i as u64,
+                    objective: v,
+                })
+                .collect();
+            result.constraints_satisfied = true;
+        }
+        Objective::MultiObjective { spec } => {
+            let mo = crate::multi_objective::solve(spec);
+            result.selected_algorithm = "exact_pareto_enumeration".into();
+            result.selection_rationale =
+                "exact binary enumeration → true non-dominated (Pareto) front".into();
+            result.solution = json!({
+                "pareto_front": mo.front,
+                "feasible_count": mo.feasible_count,
+                "objective_spread": mo.objective_spread,
+            });
+            result.objective_value = mo.front.len() as f64;
+            result.constraints_satisfied = mo.feasible;
+            result.convergence = if mo.feasible {
+                Convergence::Optimal
+            } else {
+                Convergence::Failed
+            };
+            result.qualification_note =
+                "A Pareto-optimal (non-dominated) point is only a trade-off — NOT profitable or scientifically qualified by itself.".into();
+        }
     }
 
     result
