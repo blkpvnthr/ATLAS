@@ -31,8 +31,15 @@ pub struct Config {
     /// Shared bearer token. When `Some`, sensitive endpoints require an exact
     /// `Authorization: Bearer <token>` match. When `None`, they require only
     /// that *some* bearer token is present (upstream GLACIAL/Supabase is trusted
-    /// to have authenticated the caller). Sensitive endpoints are never open.
+    /// to have authenticated the caller) — but ONLY when [`Config::dev_mode`]
+    /// is set. By default (no token, no dev mode) the service is fail-closed.
     pub api_token: Option<String>,
+    /// Loopback dev mode: when `api_token` is `None`, a *present* bearer is
+    /// accepted (trusting an upstream gateway). Enabled by `atlas-serve` only
+    /// for loopback binds; false by default (fail-closed).
+    pub dev_mode: bool,
+    /// Allowed CORS origins (exact match). Empty ⇒ loopback dev defaults.
+    pub cors_origins: Vec<String>,
 }
 
 impl Default for Config {
@@ -41,8 +48,23 @@ impl Default for Config {
             max_concurrency: 4,
             max_queue: 64,
             api_token: None,
+            dev_mode: false,
+            cors_origins: Vec::new(),
         }
     }
+}
+
+/// Constant-time byte-slice equality (avoids token-compare timing leaks).
+fn ct_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 struct RunChannel {
@@ -136,6 +158,7 @@ pub struct AppState {
     order: Arc<RwLock<Vec<String>>>,
     idempotency: Arc<Mutex<HashMap<String, String>>>,
     cancels: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    ws_tickets: Arc<Mutex<HashMap<String, u64>>>,
     hub: Arc<EventHub>,
     counter: Arc<AtomicU64>,
     sem: Arc<Semaphore>,
@@ -152,6 +175,7 @@ impl AppState {
             order: Arc::new(RwLock::new(Vec::new())),
             idempotency: Arc::new(Mutex::new(HashMap::new())),
             cancels: Arc::new(Mutex::new(HashMap::new())),
+            ws_tickets: Arc::new(Mutex::new(HashMap::new())),
             hub: Arc::new(EventHub::default()),
             counter: Arc::new(AtomicU64::new(0)),
             sem: Arc::new(Semaphore::new(cfg.max_concurrency)),
@@ -167,15 +191,61 @@ impl AppState {
     }
 
     /// Whether a presented bearer token authorizes a sensitive request.
-    /// Absent token ⇒ never authorized (sensitive endpoints are not open).
+    ///
+    /// Fail-closed: with a configured token, an exact constant-time match is
+    /// required. With no configured token, a *present* bearer is accepted ONLY
+    /// in loopback dev mode (trusting an upstream gateway); otherwise denied.
     #[must_use]
     pub fn check_auth(&self, bearer: Option<&str>) -> bool {
         match (&self.cfg.api_token, bearer) {
-            (Some(expected), Some(got)) => got == expected,
+            (Some(expected), Some(got)) => ct_eq(got, expected),
             (Some(_), None) => false,
-            (None, Some(_)) => true, // upstream gateway authenticated the caller
+            (None, Some(_)) => self.cfg.dev_mode,
             (None, None) => false,
         }
+    }
+
+    /// Whether loopback dev mode is enabled.
+    #[must_use]
+    pub fn dev_mode(&self) -> bool {
+        self.cfg.dev_mode
+    }
+
+    /// Configured CORS origins (loopback dev defaults when unset).
+    #[must_use]
+    pub fn cors_origins(&self) -> Vec<String> {
+        if self.cfg.cors_origins.is_empty() {
+            vec![
+                "http://localhost:5173".into(),
+                "http://127.0.0.1:5173".into(),
+            ]
+        } else {
+            self.cfg.cors_origins.clone()
+        }
+    }
+
+    /// Mints a short-lived (30s), single-use WebSocket ticket.
+    pub fn mint_ws_ticket(&self) -> String {
+        let ticket: String = (0..32)
+            .map(|_| {
+                let n: u8 = rand::random::<u8>() % 16;
+                char::from_digit(n as u32, 16).unwrap()
+            })
+            .collect();
+        self.ws_tickets
+            .lock()
+            .unwrap()
+            .insert(ticket.clone(), now_ms() + 30_000);
+        ticket
+    }
+
+    /// Validates + consumes a WebSocket ticket (single use).
+    pub fn consume_ws_ticket(&self, ticket: &str) -> bool {
+        let mut g = self.ws_tickets.lock().unwrap();
+        // Opportunistically drop expired tickets.
+        let now = now_ms();
+        g.retain(|_, &mut exp| exp > now);
+        matches!(g.remove(ticket), Some(exp) if exp > now)
     }
 
     fn new_id(&self) -> String {

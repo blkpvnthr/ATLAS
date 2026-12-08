@@ -11,7 +11,10 @@ use axum::{
         ws::{Message, WebSocket, WebSocketUpgrade},
         Path, Query, State,
     },
-    http::{HeaderMap, StatusCode},
+    http::{
+        header::{AUTHORIZATION, CONTENT_TYPE},
+        HeaderMap, HeaderValue, Method, StatusCode,
+    },
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -19,7 +22,7 @@ use axum::{
 use futures_util::SinkExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::CorsLayer;
 
 use crate::discovery;
 use crate::model::ExperimentRequest;
@@ -27,10 +30,17 @@ use crate::runtime::{AppState, ExecKind};
 
 /// Builds the service router with all routes and CORS.
 pub fn build_router(state: AppState) -> Router {
+    // Explicit CORS allowlist (never `Any` origin alongside authenticated
+    // routes): only the configured GLACIAL origins, GET/POST, auth + json.
+    let origins: Vec<HeaderValue> = state
+        .cors_origins()
+        .iter()
+        .filter_map(|o| o.parse::<HeaderValue>().ok())
+        .collect();
     let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
+        .allow_origin(origins)
+        .allow_methods([Method::GET, Method::POST])
+        .allow_headers([AUTHORIZATION, CONTENT_TYPE]);
     Router::new()
         .route(
             "/api/v1/health",
@@ -65,6 +75,7 @@ pub fn build_router(state: AppState) -> Router {
             get(|| async { Json(discovery::optimization_capabilities()) }),
         )
         .route("/api/v1/telemetry", get(telemetry))
+        .route("/api/v1/ws-ticket", post(ws_ticket))
         .route("/api/v1/experiments", post(submit_experiment))
         .route("/api/v1/experiments/validate", post(validate_experiment))
         .route("/api/v1/optimize", post(submit_optimization))
@@ -107,6 +118,16 @@ async fn telemetry(State(state): State<AppState>, headers: HeaderMap) -> Respons
         return r;
     }
     Json(state.telemetry()).into_response()
+}
+
+/// Mints a short-lived single-use WebSocket ticket (authenticated). Browsers
+/// cannot set WS headers, so the ticket — not the bearer token — travels in the
+/// upgrade URL, keeping the long-lived token out of logs/history.
+async fn ws_ticket(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(r) = guard(&headers, &state) {
+        return r;
+    }
+    Json(json!({ "ticket": state.mint_ws_ticket(), "ttl_s": 30 })).into_response()
 }
 
 async fn submit_experiment(
@@ -255,6 +276,10 @@ async fn cancel_run(
 
 #[derive(Debug, Deserialize)]
 struct WsQuery {
+    /// Single-use ticket from `POST /ws-ticket` (preferred; safe in URLs).
+    #[serde(default)]
+    ticket: Option<String>,
+    /// Raw bearer in the URL — accepted ONLY in loopback dev mode.
     #[serde(default)]
     token: Option<String>,
 }
@@ -266,10 +291,16 @@ async fn ws_events(
     Path(id): Path<String>,
     Query(q): Query<WsQuery>,
 ) -> Response {
-    // WebSocket auth accepts the bearer header or a ?token= query param
-    // (browsers cannot set WS headers).
-    let presented = bearer(&headers).or(q.token);
-    if !state.check_auth(presented.as_deref()) {
+    // Preferred: a single-use ticket (keeps the long-lived token out of URLs/
+    // logs). Also accept a bearer *header* (non-browser clients). The raw
+    // `?token=` query is honored only in loopback dev mode.
+    let authed = q
+        .ticket
+        .as_deref()
+        .is_some_and(|t| state.consume_ws_ticket(t))
+        || state.check_auth(bearer(&headers).as_deref())
+        || (state.dev_mode() && state.check_auth(q.token.as_deref()));
+    if !authed {
         return unauthorized();
     }
     ws.on_upgrade(move |socket| ws_loop(socket, state, id))

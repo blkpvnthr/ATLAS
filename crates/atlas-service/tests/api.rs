@@ -11,9 +11,12 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 fn state() -> AppState {
-    // api_token = None → sensitive endpoints require *some* bearer (upstream
-    // gateway trusted). Discovery/health stay public.
-    AppState::new(Config::default())
+    // Loopback dev mode: a *present* bearer is accepted (upstream gateway
+    // trusted). Discovery/health stay public. Production uses a shared token.
+    AppState::new(Config {
+        dev_mode: true,
+        ..Config::default()
+    })
 }
 
 async fn body_json(resp: axum::response::Response) -> Value {
@@ -67,6 +70,77 @@ async fn sensitive_endpoints_require_auth() {
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fail_closed_without_token_or_dev_mode() {
+    // Default config: no token, dev_mode=false → even a present bearer is
+    // rejected (no trust-any-bearer).
+    let app = build_router(AppState::new(Config::default()));
+    let req = Request::post("/api/v1/experiments")
+        .header("content-type", "application/json")
+        .header("authorization", "Bearer anything")
+        .body(Body::from(
+            json!({"algorithm":"ghz","qubits":2}).to_string(),
+        ))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_token_exact_match_required() {
+    let st = AppState::new(Config {
+        api_token: Some("s3cret".into()),
+        ..Config::default()
+    });
+    // Wrong token → 401.
+    let bad = build_router(st.clone())
+        .oneshot(
+            Request::get("/api/v1/telemetry")
+                .header("authorization", "Bearer wrong")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), StatusCode::UNAUTHORIZED);
+    // Correct token → 200.
+    let ok = build_router(st)
+        .oneshot(
+            Request::get("/api/v1/telemetry")
+                .header("authorization", "Bearer s3cret")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok.status(), StatusCode::OK);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ws_ticket_is_minted_and_single_use() {
+    let st = state();
+    let ticket = {
+        let resp = build_router(st.clone())
+            .oneshot(
+                Request::post("/api/v1/ws-ticket")
+                    .header("authorization", "Bearer dev")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        body_json(resp).await["ticket"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(ticket.len(), 32);
+    // First consume succeeds, second fails (single-use).
+    assert!(st.consume_ws_ticket(&ticket));
+    assert!(!st.consume_ws_ticket(&ticket));
 }
 
 async fn poll_until_terminal(st: &AppState, run_id: &str) -> Value {
