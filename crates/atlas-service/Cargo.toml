@@ -1,0 +1,34 @@
+[package]
+name = "atlas-service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ATLAS canonical service layer (M10): a versioned HTTP API + WebSocket event gateway that WRAPS the existing Rust runtime (algorithms, backends, hardware, execution lifecycle, resource optimization, scientific verification) under the canonical authorization, precision, resource, and zero-cost policies. Does not duplicate the engine."
+
+[dependencies]
+atlas-core.workspace = true
+atlas-quantum.workspace = true
+atlas-algorithms.workspace = true
+atlas-provider.workspace = true
+atlas-sim.workspace = true
+atlas-verify.workspace = true
+atlas-optimize.workspace = true
+
+num-complex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+axum.workspace = true
+tower-http.workspace = true
+futures-util.workspace = true
+
+[[bin]]
+name = "atlas-serve"
+path = "src/bin/atlas-serve.rs"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time"] }
+tower = { version = "0.5", features = ["util"] }

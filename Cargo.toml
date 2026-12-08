@@ -16,8 +16,7 @@ members = [
     "crates/atlas-sim",
     "crates/atlas-verify",
     "crates/atlas-optimize",
-    # atlas-service (M10 HTTP/WS layer) is under active construction; added to the
-    # build members once it compiles end-to-end (scaffold preserved on disk).
+    "crates/atlas-service",
     "crates/atlas-cli",
 ]
 

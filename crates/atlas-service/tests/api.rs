@@ -1,0 +1,199 @@
+//! HTTP API integration tests: discovery, auth boundary, full execution
+//! lifecycle to a verified completion, zero-cost enforcement, and a generalized
+//! optimization workload — all against the real router via `tower::oneshot`.
+
+use std::time::Duration;
+
+use atlas_service::{build_router, AppState, Config};
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+fn state() -> AppState {
+    // api_token = None → sensitive endpoints require *some* bearer (upstream
+    // gateway trusted). Discovery/health stay public.
+    AppState::new(Config::default())
+}
+
+async fn body_json(resp: axum::response::Response) -> Value {
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn health_is_public_and_zero_cost() {
+    let app = build_router(state());
+    let resp = app
+        .oneshot(Request::get("/api/v1/health").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let j = body_json(resp).await;
+    assert_eq!(j["external_cost_budget_usd"], 0.0);
+    assert_eq!(j["zero_cost_policy"], "fail_closed");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn discovery_lists_algorithms_and_authorized_backends() {
+    let app = build_router(state());
+    let resp = app
+        .oneshot(
+            Request::get("/api/v1/backends")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    // Only local simulators are authorized under the zero-cost policy.
+    let authorized = j["authorized"].as_array().unwrap();
+    assert!(authorized.iter().any(|v| v == "qiskit.aer"));
+    assert!(!authorized
+        .iter()
+        .any(|v| v.as_str().unwrap_or("").contains("braket")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sensitive_endpoints_require_auth() {
+    let app = build_router(state());
+    let req = Request::post("/api/v1/experiments")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({"algorithm":"ghz","qubits":3}).to_string(),
+        ))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+async fn poll_until_terminal(st: &AppState, run_id: &str) -> Value {
+    for _ in 0..200 {
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        let app = build_router(st.clone());
+        let resp = app
+            .oneshot(
+                Request::get(format!("/api/v1/runs/{run_id}"))
+                    .header("authorization", "Bearer devtoken")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let r = body_json(resp).await;
+        let s = r["status"].as_str().unwrap_or("");
+        if matches!(s, "completed" | "failed" | "cancelled" | "rejected") {
+            return r;
+        }
+    }
+    panic!("run {run_id} did not reach a terminal state");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ghz_experiment_runs_to_verified_completion() {
+    let st = state();
+    let app = build_router(st.clone());
+    let resp = app
+        .oneshot(
+            Request::post("/api/v1/experiments")
+                .header("content-type", "application/json")
+                .header("authorization", "Bearer devtoken")
+                .body(Body::from(
+                    json!({"algorithm":"ghz","qubits":3,"representation":"exact_statevector"})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::ACCEPTED);
+    let run_id = body_json(resp).await["run_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let r = poll_until_terminal(&st, &run_id).await;
+    assert_eq!(r["status"], "completed");
+    let res = &r["result"];
+    assert_eq!(res["cost_usd"], 0.0);
+    assert_eq!(res["verification"]["verdict"], "Verified");
+    assert_eq!(res["n_qubits"], 3);
+    // GHZ(3): 8 basis states, P(|000>)=P(|111>)=0.5.
+    let probs = res["final_state"]["probabilities"].as_array().unwrap();
+    assert_eq!(probs.len(), 8);
+    assert!((probs[0].as_f64().unwrap() - 0.5).abs() < 1e-9);
+    assert!((probs[7].as_f64().unwrap() - 0.5).abs() < 1e-9);
+    // The timeline has recorded layers for the Q-sphere.
+    assert!(res["layers"].as_array().unwrap().len() >= 2);
+    assert!(!res["evidence_hash"].as_str().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nonzero_budget_optimization_is_rejected() {
+    let app = build_router(state());
+    let resp = app
+        .oneshot(
+            Request::post("/api/v1/optimize")
+                .header("content-type", "application/json")
+                .header("authorization", "Bearer devtoken")
+                .body(Body::from(
+                    json!({
+                        "workload":"feature_selection",
+                        "objective":{"type":"feature_selection","relevance":[1.0,2.0]},
+                        "budgets":{"external_spend_usd": 5.0}
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let j = body_json(resp).await;
+    assert_eq!(j["code"], "nonzero_budget");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn feature_selection_optimization_completes_optimally() {
+    let st = state();
+    let app = build_router(st.clone());
+    let resp = app
+        .oneshot(
+            Request::post("/api/v1/optimize")
+                .header("content-type", "application/json")
+                .header("authorization", "Bearer devtoken")
+                .body(Body::from(
+                    json!({
+                        "workload":"feature_selection",
+                        "objective":{
+                            "type":"feature_selection",
+                            "relevance":[0.1, 5.0, 0.2, 3.0],
+                            "cardinality":2,
+                            "lambda_cardinality":100.0
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::ACCEPTED);
+    let run_id = body_json(resp).await["run_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let r = poll_until_terminal(&st, &run_id).await;
+    assert_eq!(r["status"], "completed");
+    let obs = &r["result"]["observables"];
+    assert_eq!(obs["selected_algorithm"], "exact");
+    assert_eq!(obs["convergence"], "optimal");
+    assert_eq!(obs["constraints_satisfied"], true);
+    assert_eq!(r["result"]["cost_usd"], 0.0);
+    // Picks the two most relevant features: indices 1 and 3.
+    let sel = obs["solution"]["selected_features"].as_array().unwrap();
+    assert_eq!(sel.len(), 2);
+}

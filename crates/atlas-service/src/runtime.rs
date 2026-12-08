@@ -1,0 +1,487 @@
+//! Execution lifecycle, run store, and the real-time event hub (M10 §6/§7).
+//!
+//! A bounded worker pool (tokio semaphore) drives each run through the explicit
+//! state machine (Submitted → Validating → Queued → Running → Verifying →
+//! Completed | Failed | Cancelled | Rejected). Lifecycle + telemetry events are
+//! published per-run with monotonic sequence ids and buffered for reconnect
+//! replay. Heavy compute runs on `spawn_blocking`; nothing bypasses admission.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde_json::json;
+use tokio::sync::{broadcast, Semaphore};
+
+use crate::model::{ApiError, Event, RunRecord, RunResult, RunStatus, SCHEMA_VERSION};
+
+/// Per-run event buffer cap (drop-oldest beyond this).
+const EVENT_BUFFER_CAP: usize = 512;
+/// Broadcast channel capacity per run.
+const BROADCAST_CAP: usize = 256;
+
+/// Service configuration.
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// Max concurrently-executing runs.
+    pub max_concurrency: usize,
+    /// Max queued (not-yet-terminal) runs before new submits are REJECTED.
+    pub max_queue: usize,
+    /// Shared bearer token. When `Some`, sensitive endpoints require an exact
+    /// `Authorization: Bearer <token>` match. When `None`, they require only
+    /// that *some* bearer token is present (upstream GLACIAL/Supabase is trusted
+    /// to have authenticated the caller). Sensitive endpoints are never open.
+    pub api_token: Option<String>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            max_concurrency: 4,
+            max_queue: 64,
+            api_token: None,
+        }
+    }
+}
+
+struct RunChannel {
+    tx: broadcast::Sender<Event>,
+    buffer: Vec<Event>,
+    seq: u64,
+}
+
+/// The per-run real-time event hub.
+#[derive(Default)]
+pub struct EventHub {
+    channels: Mutex<HashMap<String, RunChannel>>,
+}
+
+impl EventHub {
+    fn ensure(&self, run_id: &str) {
+        let mut g = self.channels.lock().unwrap();
+        g.entry(run_id.to_string()).or_insert_with(|| {
+            let (tx, _rx) = broadcast::channel(BROADCAST_CAP);
+            RunChannel {
+                tx,
+                buffer: Vec::new(),
+                seq: 0,
+            }
+        });
+    }
+
+    /// Publishes a bounded event for a run (assigns the next sequence id).
+    pub fn publish(&self, run_id: &str, kind: &str, payload: serde_json::Value) {
+        self.ensure(run_id);
+        let mut g = self.channels.lock().unwrap();
+        let ch = g.get_mut(run_id).unwrap();
+        let ev = Event {
+            seq: ch.seq,
+            run_id: run_id.to_string(),
+            ts_ms: now_ms(),
+            schema: SCHEMA_VERSION.to_string(),
+            kind: kind.to_string(),
+            payload,
+        };
+        ch.seq += 1;
+        ch.buffer.push(ev.clone());
+        if ch.buffer.len() > EVENT_BUFFER_CAP {
+            ch.buffer.remove(0);
+        }
+        let _ = ch.tx.send(ev); // Err only if no subscribers — fine.
+    }
+
+    /// Subscribes to a run: returns the buffered backlog (for replay) and a live
+    /// receiver.
+    pub fn subscribe(&self, run_id: &str) -> (Vec<Event>, broadcast::Receiver<Event>) {
+        self.ensure(run_id);
+        let g = self.channels.lock().unwrap();
+        let ch = g.get(run_id).unwrap();
+        (ch.buffer.clone(), ch.tx.subscribe())
+    }
+}
+
+/// Unit-ms wall clock.
+#[must_use]
+pub fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// What a run executes.
+pub enum ExecKind {
+    /// A quantum experiment (Observatory).
+    Experiment {
+        /// Algorithm id.
+        algorithm: String,
+        /// Qubits.
+        qubits: usize,
+        /// Params.
+        params: serde_json::Value,
+        /// Requested backend.
+        backend: String,
+        /// Requested representation.
+        representation: String,
+    },
+    /// A generalized optimization workload.
+    Optimization(Box<atlas_optimize::OptimizationRequest>),
+}
+
+/// Shared service state.
+#[derive(Clone)]
+pub struct AppState {
+    store: Arc<RwLock<HashMap<String, RunRecord>>>,
+    order: Arc<RwLock<Vec<String>>>,
+    idempotency: Arc<Mutex<HashMap<String, String>>>,
+    cancels: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    hub: Arc<EventHub>,
+    counter: Arc<AtomicU64>,
+    sem: Arc<Semaphore>,
+    queued: Arc<AtomicU64>,
+    cfg: Config,
+}
+
+impl AppState {
+    /// New state with the given config.
+    #[must_use]
+    pub fn new(cfg: Config) -> Self {
+        Self {
+            store: Arc::new(RwLock::new(HashMap::new())),
+            order: Arc::new(RwLock::new(Vec::new())),
+            idempotency: Arc::new(Mutex::new(HashMap::new())),
+            cancels: Arc::new(Mutex::new(HashMap::new())),
+            hub: Arc::new(EventHub::default()),
+            counter: Arc::new(AtomicU64::new(0)),
+            sem: Arc::new(Semaphore::new(cfg.max_concurrency)),
+            queued: Arc::new(AtomicU64::new(0)),
+            cfg,
+        }
+    }
+
+    /// The event hub.
+    #[must_use]
+    pub fn hub(&self) -> Arc<EventHub> {
+        self.hub.clone()
+    }
+
+    /// Whether a presented bearer token authorizes a sensitive request.
+    /// Absent token ⇒ never authorized (sensitive endpoints are not open).
+    #[must_use]
+    pub fn check_auth(&self, bearer: Option<&str>) -> bool {
+        match (&self.cfg.api_token, bearer) {
+            (Some(expected), Some(got)) => got == expected,
+            (Some(_), None) => false,
+            (None, Some(_)) => true, // upstream gateway authenticated the caller
+            (None, None) => false,
+        }
+    }
+
+    fn new_id(&self) -> String {
+        let c = self.counter.fetch_add(1, Ordering::SeqCst);
+        format!("run-{}-{c}", now_ms())
+    }
+
+    /// Fetch a run record.
+    pub fn get(&self, run_id: &str) -> Option<RunRecord> {
+        self.store.read().unwrap().get(run_id).cloned()
+    }
+
+    /// List run records, newest first (bounded).
+    #[must_use]
+    pub fn list(&self, limit: usize) -> Vec<RunRecord> {
+        let store = self.store.read().unwrap();
+        let order = self.order.read().unwrap();
+        order
+            .iter()
+            .rev()
+            .take(limit)
+            .filter_map(|id| store.get(id).cloned())
+            .collect()
+    }
+
+    fn insert(&self, rec: RunRecord) {
+        let id = rec.run_id.clone();
+        self.store.write().unwrap().insert(id.clone(), rec);
+        self.order.write().unwrap().push(id);
+    }
+
+    fn update<F: FnOnce(&mut RunRecord)>(&self, run_id: &str, f: F) {
+        if let Some(rec) = self.store.write().unwrap().get_mut(run_id) {
+            f(rec);
+            rec.updated_ms = now_ms();
+        }
+    }
+
+    fn set_status(&self, run_id: &str, status: RunStatus) {
+        self.update(run_id, |r| {
+            r.status = status;
+            if status == RunStatus::Running && r.started_ms.is_none() {
+                r.started_ms = Some(now_ms());
+            }
+            if status.is_terminal() {
+                r.completed_ms = Some(now_ms());
+            }
+        });
+        self.hub
+            .publish(run_id, "status", json!({ "status": status }));
+    }
+
+    /// Request cancellation of a run.
+    pub fn cancel(&self, run_id: &str) -> bool {
+        if let Some(rec) = self.get(run_id) {
+            if rec.status.is_terminal() {
+                return false;
+            }
+        } else {
+            return false;
+        }
+        if let Some(tok) = self.cancels.lock().unwrap().get(run_id) {
+            tok.store(true, Ordering::SeqCst);
+            return true;
+        }
+        false
+    }
+
+    /// Submit a run. Returns its id (which may be a pre-existing idempotent run
+    /// or a REJECTED record if the queue is full).
+    pub fn submit(
+        &self,
+        kind_label: &str,
+        request_json: serde_json::Value,
+        idempotency_key: Option<String>,
+        exec: ExecKind,
+    ) -> String {
+        // Idempotency: a repeat key returns the same run.
+        if let Some(key) = &idempotency_key {
+            if let Some(existing) = self.idempotency.lock().unwrap().get(key) {
+                return existing.clone();
+            }
+        }
+
+        let id = self.new_id();
+        let now = now_ms();
+
+        // Bounded queue → REJECTED (never silently dropped).
+        if self.queued.load(Ordering::SeqCst) as usize >= self.cfg.max_queue {
+            let rec = RunRecord {
+                run_id: id.clone(),
+                kind: kind_label.to_string(),
+                status: RunStatus::Rejected,
+                request: request_json,
+                created_ms: now,
+                updated_ms: now,
+                started_ms: None,
+                completed_ms: Some(now),
+                error: Some(ApiError::new(
+                    "queue_full",
+                    "execution queue is full; retry later",
+                )),
+                result: None,
+            };
+            self.insert(rec);
+            self.hub
+                .publish(&id, "status", json!({ "status": RunStatus::Rejected }));
+            return id;
+        }
+
+        let rec = RunRecord {
+            run_id: id.clone(),
+            kind: kind_label.to_string(),
+            status: RunStatus::Submitted,
+            request: request_json,
+            created_ms: now,
+            updated_ms: now,
+            started_ms: None,
+            completed_ms: None,
+            error: None,
+            result: None,
+        };
+        self.insert(rec);
+        if let Some(key) = idempotency_key {
+            self.idempotency.lock().unwrap().insert(key, id.clone());
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.cancels
+            .lock()
+            .unwrap()
+            .insert(id.clone(), cancel.clone());
+        self.queued.fetch_add(1, Ordering::SeqCst);
+
+        let state = self.clone();
+        let run_id = id.clone();
+        tokio::spawn(async move {
+            state.run_worker(run_id, exec, cancel).await;
+        });
+        id
+    }
+
+    async fn run_worker(&self, run_id: String, exec: ExecKind, cancel: Arc<AtomicBool>) {
+        self.set_status(&run_id, RunStatus::Validating);
+        if cancel.load(Ordering::SeqCst) {
+            self.dequeue();
+            self.set_status(&run_id, RunStatus::Cancelled);
+            return;
+        }
+        self.set_status(&run_id, RunStatus::Queued);
+
+        let permit = self.sem.clone().acquire_owned().await;
+        self.dequeue(); // left the queue; holding a worker slot now
+        if cancel.load(Ordering::SeqCst) {
+            drop(permit);
+            self.set_status(&run_id, RunStatus::Cancelled);
+            return;
+        }
+        self.set_status(&run_id, RunStatus::Running);
+
+        let hub = self.hub.clone();
+        let rid = run_id.clone();
+        let seq = self.counter.load(Ordering::SeqCst);
+        let result: Result<RunResult, ApiError> =
+            tokio::task::spawn_blocking(move || execute(exec, &hub, &rid, seq))
+                .await
+                .unwrap_or_else(|e| Err(ApiError::new("worker_panic", e.to_string())));
+        drop(permit);
+
+        if cancel.load(Ordering::SeqCst) {
+            self.set_status(&run_id, RunStatus::Cancelled);
+            return;
+        }
+
+        self.set_status(&run_id, RunStatus::Verifying);
+        match result {
+            Ok(res) => {
+                self.hub.publish(
+                    &run_id,
+                    "evidence",
+                    json!({ "evidence_hash": res.evidence_hash, "cost_usd": res.cost_usd }),
+                );
+                self.update(&run_id, |r| r.result = Some(res));
+                self.set_status(&run_id, RunStatus::Completed);
+                self.hub
+                    .publish(&run_id, "completed", json!({ "ok": true }));
+            }
+            Err(e) => {
+                self.hub.publish(
+                    &run_id,
+                    "error",
+                    json!({ "code": e.code, "message": e.message }),
+                );
+                self.update(&run_id, |r| r.error = Some(e));
+                self.set_status(&run_id, RunStatus::Failed);
+            }
+        }
+    }
+
+    fn dequeue(&self) {
+        // Invariant: incremented once per submit, dequeued exactly once per run.
+        if self.queued.load(Ordering::SeqCst) > 0 {
+            self.queued.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    /// Queue/worker telemetry snapshot.
+    #[must_use]
+    pub fn telemetry(&self) -> serde_json::Value {
+        json!({
+            "max_concurrency": self.cfg.max_concurrency,
+            "available_slots": self.sem.available_permits(),
+            "queued": self.queued.load(Ordering::SeqCst),
+            "max_queue": self.cfg.max_queue,
+            "total_runs": self.order.read().unwrap().len(),
+        })
+    }
+}
+
+/// Executes a run (blocking); publishes layer/trajectory events via the hub.
+fn execute(exec: ExecKind, hub: &EventHub, run_id: &str, seq: u64) -> Result<RunResult, ApiError> {
+    match exec {
+        ExecKind::Experiment {
+            algorithm,
+            qubits,
+            params,
+            backend,
+            representation,
+        } => {
+            let emit = |lv: &crate::model::LayerView| {
+                hub.publish(
+                    run_id,
+                    "layer",
+                    json!({
+                        "index": lv.index,
+                        "label": lv.label,
+                        "entanglement_entropy": lv.entanglement_entropy,
+                        // Bounded: probabilities only for small states; full
+                        // amplitudes are retrieved via the REST run record.
+                        "probabilities": if lv.probabilities.len() <= 64 { json!(lv.probabilities) } else { json!(null) },
+                    }),
+                );
+            };
+            crate::engine::execute_experiment(
+                &algorithm,
+                qubits,
+                &params,
+                &backend,
+                &representation,
+                seq,
+                emit,
+            )
+        }
+        ExecKind::Optimization(req) => {
+            let out = atlas_optimize::solve(&req);
+            hub.publish(
+                run_id,
+                "trajectory",
+                json!({ "algorithm": out.selected_algorithm, "objective": out.objective_value, "points": out.trajectory }),
+            );
+            Ok(optimization_result_to_run(&out, seq))
+        }
+    }
+}
+
+fn optimization_result_to_run(out: &atlas_optimize::OptimizationResult, seq: u64) -> RunResult {
+    use atlas_verify::evidence::EvidenceBuilder;
+    let summary = serde_json::to_string(out).unwrap_or_default();
+    let pkg = EvidenceBuilder::new("service-optimization", seq)
+        .artifact("optimization_result.json", summary.as_bytes())
+        .build();
+    RunResult {
+        n_qubits: 0,
+        circuit: crate::model::CircuitView {
+            n_qubits: 0,
+            gates: vec![],
+        },
+        requested_backend: "native".into(),
+        selected_backend: out.backend.clone(),
+        executing_backend: out.backend.clone(),
+        requested_representation: "n/a".into(),
+        selected_representation: "n/a".into(),
+        actual_representation: "n/a".into(),
+        precision: "f64".into(),
+        layers: vec![],
+        final_state: crate::model::StateView {
+            amplitudes: vec![],
+            probabilities: vec![],
+            phases: vec![],
+            truncated: true,
+        },
+        observables: serde_json::to_value(out).unwrap_or(serde_json::Value::Null),
+        verification: crate::model::VerificationView {
+            method: format!("{} (optimization)", out.selected_algorithm),
+            reference: "exact/known-optimum where available".into(),
+            error: out.optimality_gap.unwrap_or(f64::NAN),
+            verdict: match out.convergence {
+                atlas_optimize::Convergence::Optimal => "Verified",
+                atlas_optimize::Convergence::Converged => "PartiallyVerified",
+                _ => "Inconclusive",
+            }
+            .into(),
+            evaluator: "atlas_local_harness".into(),
+            notes: out.qualification_note.clone(),
+        },
+        cost_usd: out.cost_usd,
+        evidence_hash: pkg.content_hash,
+        provenance: out.provenance.clone(),
+    }
+}
