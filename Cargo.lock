@@ -57,6 +57,7 @@ dependencies = [
  "atlas-provider",
  "atlas-quantum",
  "atlas-resource",
+ "atlas-sim",
  "atlas-twin",
  "atlas-workload",
  "serde",
@@ -159,6 +160,7 @@ dependencies = [
  "proptest",
  "rand 0.8.8",
  "rand_chacha",
+ "rayon",
  "serde",
  "serde_json",
 ]
@@ -173,6 +175,18 @@ dependencies = [
  "atlas-quantum",
  "flate2",
  "lz4_flex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "atlas-sim"
+version = "0.1.0"
+dependencies = [
+ "atlas-core",
+ "atlas-opt",
+ "atlas-quantum",
+ "num-complex",
  "serde",
  "serde_json",
 ]

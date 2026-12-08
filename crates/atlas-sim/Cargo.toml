@@ -1,0 +1,19 @@
+[package]
+name = "atlas-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ATLAS resource-aware simulation representations (M8): density-matrix reference, simulation-representation registry + selection, per-representation memory admission, and hardware capability discovery."
+
+[dependencies]
+atlas-core.workspace = true
+atlas-opt.workspace = true
+atlas-quantum.workspace = true
+num-complex.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

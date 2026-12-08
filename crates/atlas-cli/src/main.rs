@@ -280,6 +280,119 @@ fn run_algorithms_demo(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn run_hardware(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    use atlas_quantum::{accel::execute_parallel, Circuit, Gate, StateVector};
+    use atlas_sim::detect_hardware;
+    use atlas_sim::representation::{select_representation, RepresentationRequirements};
+    use std::time::Instant;
+
+    let hw = detect_hardware(vec![
+        "rust.statevector".into(),
+        "qiskit.aer".into(),
+        "cirq.qsim".into(),
+        "pennylane.lightning_qubit".into(),
+    ]);
+    println!("[atlas] M8 hardware capability profile\n");
+    println!(
+        "  arch={} os={} logical_cores={}",
+        hw.arch, hw.os, hw.logical_cores
+    );
+    println!("  NEON={:?}  AVX2={:?}", hw.neon, hw.avx2);
+    println!(
+        "  total_memory={}",
+        hw.total_memory_bytes
+            .map(|b| format!("{:.1} GiB", b as f64 / (1u64 << 30) as f64))
+            .unwrap_or_else(|| "unavailable".into())
+    );
+    println!(
+        "  Metal(GPU)={:?}  unified_memory={:?}",
+        hw.metal, hw.unified_memory
+    );
+
+    println!("\n  representation selection:");
+    for (label, req) in [
+        (
+            "12q exact",
+            RepresentationRequirements {
+                n_qubits: 12,
+                needs_noise: false,
+                needs_full_state: true,
+                memory_budget: 256 << 20,
+                allow_degradation: false,
+            },
+        ),
+        (
+            "6q noisy",
+            RepresentationRequirements {
+                n_qubits: 6,
+                needs_noise: true,
+                needs_full_state: false,
+                memory_budget: 256 << 20,
+                allow_degradation: false,
+            },
+        ),
+        (
+            "30q exact (over budget)",
+            RepresentationRequirements {
+                n_qubits: 30,
+                needs_noise: false,
+                needs_full_state: true,
+                memory_budget: 256 << 20,
+                allow_degradation: false,
+            },
+        ),
+    ] {
+        let c = select_representation(&req);
+        println!(
+            "    {label:<26} → {:?}  ({})",
+            c.representation, c.rationale
+        );
+    }
+
+    // Scalar vs parallel statevector timing (M8.10 micro-comparison).
+    let n = 18;
+    let mut circ = Circuit::new(n);
+    for q in 0..n {
+        circ.push(Gate::H { q }).unwrap();
+    }
+    for _ in 0..4 {
+        for q in 0..n {
+            circ.push(Gate::Rzz {
+                q0: q,
+                q1: (q + 1) % n,
+                theta: 0.3,
+            })
+            .unwrap();
+            circ.push(Gate::Rx { q, theta: 0.5 }).unwrap();
+        }
+    }
+    let t0 = Instant::now();
+    let scalar = StateVector::execute(&circ).unwrap();
+    let scalar_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let t1 = Instant::now();
+    let parallel = execute_parallel(&circ).unwrap();
+    let parallel_ms = t1.elapsed().as_secs_f64() * 1000.0;
+    // Overlap fidelity |⟨scalar|parallel⟩|² via real/imag accumulation.
+    let (mut re, mut im) = (0.0f64, 0.0f64);
+    for (a, b) in scalar.amps.iter().zip(parallel.amps.iter()) {
+        re += a.re * b.re + a.im * b.im;
+        im += a.re * b.im - a.im * b.re;
+    }
+    let fid = re * re + im * im;
+    println!("\n  statevector {n}q: scalar {scalar_ms:.2} ms | parallel {parallel_ms:.2} ms | speedup {:.2}x | parity(fidelity) {fid:.12}", scalar_ms / parallel_ms.max(1e-9));
+
+    std::fs::create_dir_all(out)?;
+    std::fs::write(
+        out.join("hardware_profile.json"),
+        serde_json::to_string_pretty(&hw)?,
+    )?;
+    println!(
+        "\n-- artifacts --\n  {}",
+        out.join("hardware_profile.json").display()
+    );
+    Ok(())
+}
+
 fn run_providers(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
     use atlas_provider::{readiness, standard_catalog, CostPolicy};
     let catalog = standard_catalog();
@@ -346,6 +459,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Subcommand: `atlas providers` shows the zero-cost policy + readiness.
     if std::env::args().nth(1).as_deref() == Some("providers") {
         return run_providers(Path::new("artifacts"));
+    }
+    // Subcommand: `atlas hardware` shows the M8 hardware profile + representation
+    // selection + a scalar-vs-parallel statevector timing.
+    if std::env::args().nth(1).as_deref() == Some("hardware") {
+        return run_hardware(Path::new("artifacts"));
     }
 
     let args = parse_args();

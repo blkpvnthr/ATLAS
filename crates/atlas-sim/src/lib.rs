@@ -1,0 +1,24 @@
+//! # atlas-sim
+//!
+//! Resource-aware simulation representations (M8): a bounded density-matrix
+//! reference ([`density_matrix`]), a simulation-representation registry with
+//! autonomous selection and per-representation memory admission
+//! ([`representation`]), and hardware capability discovery ([`hw`]).
+//!
+//! The exact statevector (in `atlas-quantum`) remains the double-precision
+//! reference; this crate adds representations and the metadata to choose among
+//! them under memory/accuracy constraints. MPS / tensor-network representations
+//! are classified SCAFFOLDED (require a complex SVD not yet implemented).
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+pub mod density_matrix;
+pub mod hw;
+pub mod representation;
+
+pub use density_matrix::DensityMatrix;
+pub use hw::{detect_hardware, HardwareProfile};
+pub use representation::{
+    admit, select_representation, MemoryEstimate, Representation, RepresentationChoice,
+};

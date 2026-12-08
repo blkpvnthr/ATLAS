@@ -13,6 +13,7 @@ members = [
     "crates/atlas-meta",
     "crates/atlas-resource",
     "crates/atlas-provider",
+    "crates/atlas-sim",
     "crates/atlas-cli",
 ]
 
@@ -38,6 +39,7 @@ atlas-workload = { path = "crates/atlas-workload" }
 atlas-meta = { path = "crates/atlas-meta" }
 atlas-resource = { path = "crates/atlas-resource" }
 atlas-provider = { path = "crates/atlas-provider" }
+atlas-sim = { path = "crates/atlas-sim" }
 
 # External
 num-complex = { version = "0.4", features = ["serde"] }
@@ -53,6 +55,8 @@ tokio = { version = "1", features = ["sync", "rt", "rt-multi-thread", "macros", 
 # Real compression codecs for the M6 compression optimizer (pure-Rust backends).
 lz4_flex = "0.11"
 flate2 = "1"
+# Data parallelism for the M8 accelerated CPU statevector kernel.
+rayon = "1"
 
 [workspace.dependencies.proptest]
 version = "1"

@@ -1,0 +1,22 @@
+{
+  "arch": "aarch64",
+  "os": "macos",
+  "logical_cores": 18,
+  "neon": {
+    "detected": "aarch64 NEON (baseline)"
+  },
+  "avx2": "unavailable",
+  "total_memory_bytes": 51539607552,
+  "metal": {
+    "detected": "Apple M5 Max"
+  },
+  "unified_memory": {
+    "detected": "Apple Silicon unified memory"
+  },
+  "sim_devices": [
+    "rust.statevector",
+    "qiskit.aer",
+    "cirq.qsim",
+    "pennylane.lightning_qubit"
+  ]
+}

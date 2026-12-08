@@ -25,6 +25,7 @@ atlas-workload.workspace = true
 atlas-meta.workspace = true
 atlas-resource.workspace = true
 atlas-provider.workspace = true
+atlas-sim.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
