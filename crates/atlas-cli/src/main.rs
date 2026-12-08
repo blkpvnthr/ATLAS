@@ -8,6 +8,7 @@
 
 mod algorithms_demo;
 mod meta_demo;
+mod resource_demo;
 mod viz;
 
 use std::path::{Path, PathBuf};
@@ -287,6 +288,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Subcommand: `atlas meta` runs the M5 autonomous-execution demonstration.
     if std::env::args().nth(1).as_deref() == Some("meta") {
         return meta_demo::run(Path::new("artifacts"));
+    }
+    // Subcommand: `atlas resource` runs the M6 resource-optimization cycle.
+    if std::env::args().nth(1).as_deref() == Some("resource") {
+        return resource_demo::run(Path::new("artifacts"));
     }
 
     let args = parse_args();

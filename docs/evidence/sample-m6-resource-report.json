@@ -1,0 +1,103 @@
+{
+  "system": {
+    "cpu_cores": 18,
+    "total_memory_bytes": 51539607552,
+    "available_memory_bytes": 10172432384,
+    "platform": "macos",
+    "arch": "aarch64"
+  },
+  "dataset": {
+    "size_bytes": 500000,
+    "sampled_bytes": 500000,
+    "entropy_bits_per_byte": 3.480631978303632,
+    "byte_cardinality": 12,
+    "zero_fraction": 0.0,
+    "estimated_compressibility": 1.7557474392423598
+  },
+  "compression": [
+    {
+      "codec": "store",
+      "original_bytes": 500000,
+      "compressed_bytes": 500000,
+      "ratio": 1.0,
+      "compress_ms": 0.007292,
+      "decompress_ms": 0.023208,
+      "compress_mib_s": 65391.82092747189,
+      "lossless": true
+    },
+    {
+      "codec": "lz4",
+      "original_bytes": 500000,
+      "compressed_bytes": 284779,
+      "ratio": 1.7557474392423598,
+      "compress_ms": 21.364708,
+      "decompress_ms": 9.056916999999999,
+      "compress_mib_s": 22.318917637588353,
+      "lossless": true
+    },
+    {
+      "codec": "gzip",
+      "original_bytes": 500000,
+      "compressed_bytes": 130237,
+      "ratio": 3.839154771685466,
+      "compress_ms": 76.208709,
+      "decompress_ms": 6.473875,
+      "compress_mib_s": 6.256990368425281,
+      "lossless": true
+    }
+  ],
+  "chosen_codec": "gzip",
+  "allocation": {
+    "selected": [
+      0,
+      2
+    ],
+    "utility": 13.0,
+    "memory_used": 9,
+    "feasible": true
+  },
+  "greedy_allocation_utility": 13.0,
+  "placement": {
+    "assignment": [
+      0,
+      1,
+      2
+    ],
+    "cost": 18.75,
+    "feasible": true
+  },
+  "schedule": {
+    "finish": [
+      3.0,
+      2.0,
+      7.0,
+      8.0
+    ],
+    "makespan": 8.0
+  },
+  "cache_lru": {
+    "policy": "lru",
+    "hits": 247,
+    "accesses": 300,
+    "hit_rate": 0.8233333333333334
+  },
+  "cache_lfu": {
+    "policy": "lfu",
+    "hits": 247,
+    "accesses": 300,
+    "hit_rate": 0.8233333333333334
+  },
+  "cache_optimal": {
+    "policy": "belady",
+    "hits": 247,
+    "accesses": 300,
+    "hit_rate": 0.8233333333333334
+  },
+  "verification": [
+    "allocation feasible=true (used 9/9)",
+    "allocation optimal (DP) ≥ greedy: true",
+    "placement feasible=true",
+    "compression lossless (all codecs): true",
+    "cache: Bélády ≥ LRU and ≥ LFU: true"
+  ]
+}

@@ -2,7 +2,7 @@
 
 **A**utonomous **T**oolkit for **L**earning **A**lgorithmic **S**olutions — a Rust-native, quantum-first scientific computing engine for mathematical problem formulation, quantum algorithm selection, native quantum simulation, differentiable quantum optimization, and scientifically reproducible execution across multiple quantum frameworks.
 
-> Status: **M0–M5 complete.** Foundation + differentiable multi-framework execution (M0–M3), seven quantum algorithm families + registry (M4), cross-framework convergence + adjoint differentiation (M4.1), and an autonomous computational meta-optimization layer (M5). Simulation / recommendation mode only. See `docs/MILESTONE_LEDGER.md`.
+> Status: **M0–M6 complete.** Foundation + differentiable multi-framework execution (M0–M3), seven algorithm families + registry (M4), cross-framework convergence + adjoint differentiation (M4.1), autonomous meta-optimization (M5), persistent workers + real backend execution + stats + quantum kernel (M5.1), and autonomous resource optimization — observatory, dataset characterization, real-codec compression, allocation/placement/scheduling/cache (M6). Simulation / recommendation / controlled-experiment mode only. See `docs/MILESTONE_LEDGER.md`.
 
 ## What works (verified)
 
@@ -26,8 +26,9 @@
 | `atlas-observatory` | versioned event contracts + async telemetry bus |
 | `atlas-experiment` | provenance persistence + deterministic replay |
 | `atlas-workload` | end-to-end memory-allocation workload |
-| `atlas-meta` | autonomous meta-optimization: characterization, capability/resource, stochastic inference, strategy optimization, evidence tiers, feedback loop |
-| `atlas-cli` | runner + telemetry + Q-sphere + multi-algorithm + autonomous-execution harnesses |
+| `atlas-meta` | autonomous meta-optimization: characterization, capability/resource, stochastic inference + stats, strategy optimization, evidence tiers, feedback loop |
+| `atlas-resource` | resource optimization: system observatory, dataset characterization, real-codec compression, allocation, placement, scheduling, cache, unified cycle |
+| `atlas-cli` | runner + telemetry + Q-sphere + multi-algorithm + autonomous-execution + resource harnesses |
 | `python/atlas_bridge` | Qiskit/Cirq/PennyLane operational adapters |
 
 ## Quick start

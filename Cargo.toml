@@ -11,6 +11,7 @@ members = [
     "crates/atlas-interop",
     "crates/atlas-workload",
     "crates/atlas-meta",
+    "crates/atlas-resource",
     "crates/atlas-cli",
 ]
 
@@ -34,6 +35,7 @@ atlas-observatory = { path = "crates/atlas-observatory" }
 atlas-experiment = { path = "crates/atlas-experiment" }
 atlas-workload = { path = "crates/atlas-workload" }
 atlas-meta = { path = "crates/atlas-meta" }
+atlas-resource = { path = "crates/atlas-resource" }
 
 # External
 num-complex = { version = "0.4", features = ["serde"] }
@@ -46,6 +48,9 @@ rand = "0.8"
 rand_chacha = "0.3"
 tokio = { version = "1", features = ["sync", "rt", "rt-multi-thread", "macros", "time", "test-util"] }
 
+# Real compression codecs for the M6 compression optimizer (pure-Rust backends).
+lz4_flex = "0.11"
+flate2 = "1"
 
 [workspace.dependencies.proptest]
 version = "1"
