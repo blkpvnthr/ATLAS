@@ -2,7 +2,7 @@
 
 **A**utonomous **T**oolkit for **L**earning **A**lgorithmic **S**olutions — a Rust-native, quantum-first scientific computing engine for mathematical problem formulation, quantum algorithm selection, native quantum simulation, differentiable quantum optimization, and scientifically reproducible execution across multiple quantum frameworks.
 
-> Status: **M0–M8 complete.** Foundation + differentiable multi-framework execution (M0–M3), seven algorithm families + registry (M4), cross-framework convergence + adjoint differentiation (M4.1), autonomous meta-optimization (M5), persistent workers + real backend execution + stats + quantum kernel (M5.1), and autonomous resource optimization — observatory, dataset characterization, real-codec compression, allocation/placement/scheduling/cache (M6), and a zero-cost provider policy + hardware readiness (M7), and hardware acceleration — CPU parallelism, density-matrix representation, hardware/representation selection (M8). Simulation / recommendation / controlled-experiment mode only; **external execution budget $0.00** (billable providers disabled). See `docs/MILESTONE_LEDGER.md`.
+> Status: **M0–M9 complete.** Foundation + differentiable multi-framework execution (M0–M3), seven algorithm families + registry (M4), cross-framework convergence + adjoint differentiation (M4.1), autonomous meta-optimization (M5), persistent workers + real backend execution + stats + quantum kernel (M5.1), and autonomous resource optimization — observatory, dataset characterization, real-codec compression, allocation/placement/scheduling/cache (M6), and a zero-cost provider policy + hardware readiness (M7), and hardware acceleration — CPU parallelism, density-matrix representation, hardware/representation selection (M8). Simulation / recommendation / controlled-experiment mode only; **external execution budget $0.00** (billable providers disabled). See `docs/MILESTONE_LEDGER.md`.
 
 ## What works (verified)
 
@@ -29,7 +29,8 @@
 | `atlas-meta` | autonomous meta-optimization: characterization, capability/resource, stochastic inference + stats, strategy optimization, evidence tiers, feedback loop |
 | `atlas-resource` | resource optimization: system observatory, dataset characterization, real-codec compression, allocation, placement, scheduling, cache, unified cycle, QAOA convergence |
 | `atlas-provider` | zero-cost fail-closed cost policy, provider classification, hardware-readiness contracts |
-| `atlas-sim` | hardware capability registry, density-matrix representation, representation selection + memory admission |
+| `atlas-sim` | hardware registry, Complex32 precision contract, density-matrix representation, representation selection/dispatch |
+| `atlas-verify` | scientific claims registry, content-addressed evidence packages, verification interface (STRIX-ready) |
 | `atlas-cli` | runner + telemetry + Q-sphere + multi-algorithm + autonomous-execution + resource harnesses |
 | `python/atlas_bridge` | Qiskit/Cirq/PennyLane operational adapters |
 

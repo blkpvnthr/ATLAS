@@ -1,0 +1,268 @@
+{
+  "claims": [
+    {
+      "id": "qubo-ising-equiv",
+      "statement": "The QUBO↔Ising transform is energy-preserving for all assignments",
+      "kind": "mathematical",
+      "assumptions": [
+        "binary variables",
+        "s = 1-2x convention"
+      ],
+      "context": "optimization encoding",
+      "reference_method": "exhaustive enumeration of all 2^n assignments (independent of the transform code)",
+      "acceptance": "max |E_qubo - E_ising| < 1e-9 over all assignments; 400 random property cases",
+      "limitations": [],
+      "uncertainty": "< 1e-9 absolute",
+      "reproduce": "cargo test -p atlas-opt",
+      "version": "0.1.0",
+      "maturity": "internally_verified"
+    },
+    {
+      "id": "qft-dft",
+      "statement": "The QFT circuit implements the discrete Fourier transform",
+      "kind": "mathematical",
+      "assumptions": [
+        "little-endian encoding"
+      ],
+      "context": "spectral transform",
+      "reference_method": "explicit DFT matrix constructed independently of the circuit",
+      "acceptance": "max |U_qft - F| < 1e-9 for n=1..4",
+      "limitations": [],
+      "uncertainty": "< 1e-9",
+      "reproduce": "cargo test -p atlas-algorithms qft",
+      "version": "0.1.0",
+      "maturity": "internally_verified"
+    },
+    {
+      "id": "qpe-eigenphase",
+      "statement": "QPE recovers eigenphases of the model unitary",
+      "kind": "mathematical",
+      "assumptions": [
+        "single-qubit phase unitary",
+        "dyadic phase exactly representable"
+      ],
+      "context": "eigenphase estimation",
+      "reference_method": "analytically known eigenphases",
+      "acceptance": "exact dyadic phase recovered with probability 1",
+      "limitations": [
+        "model unitary only; general controlled-U deferred"
+      ],
+      "uncertainty": "exact for dyadic; ≤1 LSB otherwise",
+      "reproduce": "cargo test -p atlas-algorithms qpe",
+      "version": "0.1.0",
+      "maturity": "internally_verified"
+    },
+    {
+      "id": "grover-analytic",
+      "statement": "Grover amplifies marked states per sin²((2k+1)θ)",
+      "kind": "mathematical",
+      "assumptions": [
+        "uniform start",
+        "marked oracle"
+      ],
+      "context": "unstructured search",
+      "reference_method": "closed-form success probability + exhaustive search",
+      "acceptance": "measured success = analytic within 1e-9",
+      "limitations": [],
+      "uncertainty": "< 1e-9",
+      "reproduce": "cargo test -p atlas-algorithms grover",
+      "version": "0.1.0",
+      "maturity": "internally_verified"
+    },
+    {
+      "id": "vqe-ground",
+      "statement": "VQE finds the ground-state energy of a Pauli Hamiltonian",
+      "kind": "numerical",
+      "assumptions": [
+        "hardware-efficient ansatz",
+        "tractable n"
+      ],
+      "context": "ground-state optimization",
+      "reference_method": "exact dense Hermitian diagonalization (Jacobi)",
+      "acceptance": "|E_vqe - E_exact| < 1e-3 (TFIM err ~2e-13)",
+      "limitations": [
+        "heuristic; depth/restart dependent"
+      ],
+      "uncertainty": "problem-specific",
+      "reproduce": "cargo test -p atlas-algorithms",
+      "version": "0.1.0",
+      "maturity": "internally_verified"
+    },
+    {
+      "id": "paramshift-grad",
+      "statement": "Parameter-shift gradients equal analytic/finite-difference gradients",
+      "kind": "numerical",
+      "assumptions": [
+        "Pauli-generator rotations"
+      ],
+      "context": "differentiation",
+      "reference_method": "central finite differences + analytic single-gate derivative + PennyLane adjoint",
+      "acceptance": "max |Δ| < 1e-6 (PennyLane vs native ~2.5e-11)",
+      "limitations": [],
+      "uncertainty": "< 1e-6",
+      "reproduce": "cargo test -p atlas-algorithms gradient",
+      "version": "0.1.0",
+      "maturity": "internally_verified"
+    },
+    {
+      "id": "xframework-fidelity",
+      "statement": "Qiskit/Cirq/PennyLane reproduce the native statevector",
+      "kind": "numerical",
+      "assumptions": [
+        "same canonical circuit",
+        "endianness normalized"
+      ],
+      "context": "multi-framework execution",
+      "reference_method": "independent framework simulators (external implementations)",
+      "acceptance": "exact-backend fidelity 1.0 (dev ≤ 1e-9); qsim single-precision noted",
+      "limitations": [
+        "qsim is single precision (~1e-5)"
+      ],
+      "uncertainty": "≤ 1e-9 exact backends",
+      "reproduce": "ATLAS_BRIDGE_* cargo test -p atlas-interop --test bridge_live",
+      "version": "0.1.0",
+      "maturity": "internally_verified"
+    },
+    {
+      "id": "accel-parity",
+      "statement": "The Rayon-parallel kernel is numerically identical to the scalar reference",
+      "kind": "numerical",
+      "assumptions": [
+        "same op order within pairs"
+      ],
+      "context": "CPU acceleration",
+      "reference_method": "the preserved scalar Complex64 kernel",
+      "acceptance": "max |Δ| < 1e-12 for n=1..8",
+      "limitations": [],
+      "uncertainty": "< 1e-12",
+      "reproduce": "cargo test -p atlas-quantum accel",
+      "version": "0.1.0",
+      "maturity": "internally_verified"
+    },
+    {
+      "id": "density-channels",
+      "statement": "Density-matrix Kraus channels match analytic channel actions",
+      "kind": "numerical",
+      "assumptions": [
+        "single-qubit Kraus"
+      ],
+      "context": "noise modeling",
+      "reference_method": "analytic channel action + statevector (pure) + MC trajectory",
+      "acceptance": "purity/population match analytic; MC within SE",
+      "limitations": [
+        "bounded n (4^n memory)"
+      ],
+      "uncertainty": "analytic exact; MC within SE",
+      "reproduce": "cargo test -p atlas-sim density_matrix",
+      "version": "0.1.0",
+      "maturity": "internally_verified"
+    },
+    {
+      "id": "complex32-contract",
+      "statement": "Complex32 execution meets a defined precision contract or falls back to f64",
+      "kind": "numerical",
+      "assumptions": [
+        "f32 arithmetic"
+      ],
+      "context": "GPU-precision readiness",
+      "reference_method": "the Complex64 CPU reference",
+      "acceptance": "fidelity/prob-error measured vs f64; reject+fallback when unmet",
+      "limitations": [
+        "CPU f32 only; Metal GPU kernels SCAFFOLDED"
+      ],
+      "uncertainty": "contract-defined",
+      "reproduce": "cargo test -p atlas-sim precision",
+      "version": "0.1.0",
+      "maturity": "internally_verified"
+    },
+    {
+      "id": "resource-qubo",
+      "statement": "QAOA recovers classical optima for allocation/placement/scheduling",
+      "kind": "resource_optimization",
+      "assumptions": [
+        "small instances",
+        "integer data"
+      ],
+      "context": "resource optimization",
+      "reference_method": "exact DP / exhaustive enumeration",
+      "acceptance": "QAOA recommendation equals classical optimum on tested instances",
+      "limitations": [
+        "small n; heuristic at scale"
+      ],
+      "uncertainty": "exact on tested instances",
+      "reproduce": "cargo test -p atlas-resource quantum",
+      "version": "0.1.0",
+      "maturity": "internally_verified"
+    },
+    {
+      "id": "zero-cost-policy",
+      "statement": "No billable/physical/cloud/unregistered backend can execute",
+      "kind": "operational",
+      "assumptions": [
+        "fail-closed policy"
+      ],
+      "context": "execution authorization",
+      "reference_method": "policy unit tests over the provider catalog + engine admission",
+      "acceptance": "all such backends rejected; local-only authorized",
+      "limitations": [],
+      "uncertainty": "deterministic",
+      "reproduce": "cargo test -p atlas-provider && cargo test -p atlas-meta",
+      "version": "0.1.0",
+      "maturity": "internally_verified"
+    },
+    {
+      "id": "adaptive-regret",
+      "statement": "Adaptive selection achieves low regret vs hindsight-optimal",
+      "kind": "statistical",
+      "assumptions": [
+        "backends differ in measured latency"
+      ],
+      "context": "meta-optimization",
+      "reference_method": "hindsight-optimal + fixed-backend baselines",
+      "acceptance": "selection accuracy ≥ 0.5, mean regret < 3ms (synthetic executor)",
+      "limitations": [
+        "real native backends are latency-indistinguishable → regret at noise floor"
+      ],
+      "uncertainty": "reported with SE",
+      "reproduce": "cargo test -p atlas-meta",
+      "version": "0.1.0",
+      "maturity": "internally_verified"
+    },
+    {
+      "id": "metal-gpu",
+      "statement": "Apple Metal GPU statevector acceleration",
+      "kind": "performance",
+      "assumptions": [
+        "f32 precision contract"
+      ],
+      "context": "hardware acceleration",
+      "reference_method": "Complex64 CPU reference (pending)",
+      "acceptance": "pending GPU kernel implementation + parity measurement",
+      "limitations": [
+        "GPU compute kernels not implemented (SCAFFOLDED)"
+      ],
+      "uncertainty": "not yet measured",
+      "reproduce": "n/a (unfinished)",
+      "version": "0.1.0",
+      "maturity": "scaffolded"
+    },
+    {
+      "id": "mps-sim",
+      "statement": "Matrix-product-state simulation with truncation",
+      "kind": "numerical",
+      "assumptions": [
+        "bounded bond dimension"
+      ],
+      "context": "resource-aware representation",
+      "reference_method": "exact statevector (pending)",
+      "acceptance": "pending complex-SVD-based MPS evolution",
+      "limitations": [
+        "needs validated complex SVD; nalgebra/faer evaluated"
+      ],
+      "uncertainty": "not yet measured",
+      "reproduce": "n/a (scaffolded)",
+      "version": "0.1.0",
+      "maturity": "scaffolded"
+    }
+  ]
+}

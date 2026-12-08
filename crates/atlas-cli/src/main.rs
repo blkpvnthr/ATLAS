@@ -280,6 +280,81 @@ fn run_algorithms_demo(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn run_verify(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    use atlas_verify::{
+        local_verify, ClaimsRegistry, EvidenceBuilder, Maturity, StrixAssessment, Verdict,
+    };
+    let registry = ClaimsRegistry::standard();
+    let strix = StrixAssessment::current();
+    println!("[atlas] M9 scientific verification demonstration\n");
+    println!(
+        "  claims: {} total ({} internally-verified, {} scaffolded)\n",
+        registry.claims.len(),
+        registry.count(Maturity::InternallyVerified),
+        registry.count(Maturity::Scaffolded)
+    );
+    println!(
+        "  {:<22} {:<16} {:<22} reference method",
+        "claim", "kind", "local verdict"
+    );
+    let mut verdicts = Vec::new();
+    for (i, claim) in registry.claims.iter().enumerate() {
+        // Package the claim's reference + reproduction as (demonstration) evidence.
+        let pkg = EvidenceBuilder::new(&claim.id, i as u64)
+            .artifact("statement.txt", claim.statement.as_bytes())
+            .artifact("reference_method.txt", claim.reference_method.as_bytes())
+            .artifact("acceptance.txt", claim.acceptance.as_bytes())
+            .artifact("reproduce.txt", claim.reproduce.as_bytes())
+            .build();
+        let v = local_verify(claim, &pkg);
+        println!(
+            "  {:<22} {:<16} {:<22} {}",
+            claim.id,
+            format!("{:?}", claim.kind),
+            format!("{:?}", v.verdict),
+            claim.reference_method.chars().take(44).collect::<String>()
+        );
+        verdicts.push((claim.clone(), pkg, v));
+    }
+    let verified = verdicts
+        .iter()
+        .filter(|(_, _, v)| v.verdict == Verdict::Verified)
+        .count();
+    let insufficient = verdicts
+        .iter()
+        .filter(|(_, _, v)| v.verdict == Verdict::InsufficientEvidence)
+        .count();
+    println!("\n  local-harness summary: {verified} VERIFIED, {insufficient} INSUFFICIENT_EVIDENCE (scaffolded)");
+    println!(
+        "  STRIX independent verification: {:?} — {}",
+        strix.status, strix.note
+    );
+    println!("  NOTE: local-harness verdicts are internal ATLAS qualification, NOT independent STRIX/GLACIAL verification.");
+
+    std::fs::create_dir_all(out)?;
+    std::fs::write(
+        out.join("claims_registry.json"),
+        serde_json::to_string_pretty(&registry)?,
+    )?;
+    let verdict_list: Vec<_> = verdicts.iter().map(|(_, pkg, v)| serde_json::json!({
+        "claim": v.claim_id, "verdict": format!("{:?}", v.verdict), "evaluator": format!("{:?}", v.evaluator),
+        "evidence_content_hash": pkg.content_hash, "integrity_ok": pkg.verify_integrity(),
+    })).collect();
+    std::fs::write(
+        out.join("verification_report.json"),
+        serde_json::to_string_pretty(&serde_json::json!({
+            "strix_status": format!("{:?}", strix.status),
+            "verdicts": verdict_list,
+        }))?,
+    )?;
+    println!(
+        "\n-- artifacts --\n  {}\n  {}",
+        out.join("claims_registry.json").display(),
+        out.join("verification_report.json").display()
+    );
+    Ok(())
+}
+
 fn run_hardware(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
     use atlas_quantum::{accel::execute_parallel, Circuit, Gate, StateVector};
     use atlas_sim::detect_hardware;
@@ -459,6 +534,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Subcommand: `atlas providers` shows the zero-cost policy + readiness.
     if std::env::args().nth(1).as_deref() == Some("providers") {
         return run_providers(Path::new("artifacts"));
+    }
+    // Subcommand: `atlas verify` runs the M9 scientific verification demonstration.
+    if std::env::args().nth(1).as_deref() == Some("verify") {
+        return run_verify(Path::new("artifacts"));
     }
     // Subcommand: `atlas hardware` shows the M8 hardware profile + representation
     // selection + a scalar-vs-parallel statevector timing.

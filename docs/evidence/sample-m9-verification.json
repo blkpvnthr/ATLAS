@@ -1,0 +1,110 @@
+{
+  "strix_status": "Pending",
+  "verdicts": [
+    {
+      "claim": "qubo-ising-equiv",
+      "evaluator": "AtlasLocalHarness",
+      "evidence_content_hash": "51fe3b9c84a6bcd93379a2310b9f011f828e70292a950de9caf88ae3a34817dd",
+      "integrity_ok": true,
+      "verdict": "Verified"
+    },
+    {
+      "claim": "qft-dft",
+      "evaluator": "AtlasLocalHarness",
+      "evidence_content_hash": "bad373e42b8687601338011493ac57464a69566d077255fe8a47c0d91a868d21",
+      "integrity_ok": true,
+      "verdict": "Verified"
+    },
+    {
+      "claim": "qpe-eigenphase",
+      "evaluator": "AtlasLocalHarness",
+      "evidence_content_hash": "6ed34f03a6c0d3ea66bad6016a4481ccf4c47302948c7de0f747b1a7e446c687",
+      "integrity_ok": true,
+      "verdict": "Verified"
+    },
+    {
+      "claim": "grover-analytic",
+      "evaluator": "AtlasLocalHarness",
+      "evidence_content_hash": "2b9b8814687295f19bffa1767f8c729bd330588953926ac9c1e00763fa239490",
+      "integrity_ok": true,
+      "verdict": "Verified"
+    },
+    {
+      "claim": "vqe-ground",
+      "evaluator": "AtlasLocalHarness",
+      "evidence_content_hash": "b525339c900f60d8b7e6016b84a6436ab09898618cfa708d291f705c1e35412d",
+      "integrity_ok": true,
+      "verdict": "Verified"
+    },
+    {
+      "claim": "paramshift-grad",
+      "evaluator": "AtlasLocalHarness",
+      "evidence_content_hash": "f2e36c07e3e65fb1df93e5fc317aac5b58a33fe91db58a3d661a3dd93fcad079",
+      "integrity_ok": true,
+      "verdict": "Verified"
+    },
+    {
+      "claim": "xframework-fidelity",
+      "evaluator": "AtlasLocalHarness",
+      "evidence_content_hash": "4cbcb6371093f0ad767744a9fa49c169fbb54d82934abe4c2b1d867a846e1368",
+      "integrity_ok": true,
+      "verdict": "Verified"
+    },
+    {
+      "claim": "accel-parity",
+      "evaluator": "AtlasLocalHarness",
+      "evidence_content_hash": "46df87e973a3254590f5dca03455e12559fd90b93cb4daeb5fbef30fdce2b880",
+      "integrity_ok": true,
+      "verdict": "Verified"
+    },
+    {
+      "claim": "density-channels",
+      "evaluator": "AtlasLocalHarness",
+      "evidence_content_hash": "68495e0a05e485ed3d8e12136b892ddb3cd1b759938b78d51c66a29fc8cf0648",
+      "integrity_ok": true,
+      "verdict": "Verified"
+    },
+    {
+      "claim": "complex32-contract",
+      "evaluator": "AtlasLocalHarness",
+      "evidence_content_hash": "0582baee37392c62621bb87b3a92406de5a692980798f8db138986fa19679259",
+      "integrity_ok": true,
+      "verdict": "Verified"
+    },
+    {
+      "claim": "resource-qubo",
+      "evaluator": "AtlasLocalHarness",
+      "evidence_content_hash": "3656fa4234df31214c48eec08bd44537a5d374b82ef5267aed9116ffaa2d346c",
+      "integrity_ok": true,
+      "verdict": "Verified"
+    },
+    {
+      "claim": "zero-cost-policy",
+      "evaluator": "AtlasLocalHarness",
+      "evidence_content_hash": "379bb0990d22a84a9c8bffba21f26832b330994a7ee82347531d48423e729486",
+      "integrity_ok": true,
+      "verdict": "Verified"
+    },
+    {
+      "claim": "adaptive-regret",
+      "evaluator": "AtlasLocalHarness",
+      "evidence_content_hash": "06c7597f99eea1b7d51546529a8f7da5be66774f2e551db56fc29918cf40046d",
+      "integrity_ok": true,
+      "verdict": "Verified"
+    },
+    {
+      "claim": "metal-gpu",
+      "evaluator": "AtlasLocalHarness",
+      "evidence_content_hash": "f6a3869c1d0242cac53e5500e087638b9a383f118efc52c8edcc94b4a90a2309",
+      "integrity_ok": true,
+      "verdict": "InsufficientEvidence"
+    },
+    {
+      "claim": "mps-sim",
+      "evaluator": "AtlasLocalHarness",
+      "evidence_content_hash": "04671f10321c7f5425a6e5634082f7dee678c7ad74dd65a47a7e236100604c9d",
+      "integrity_ok": true,
+      "verdict": "InsufficientEvidence"
+    }
+  ]
+}

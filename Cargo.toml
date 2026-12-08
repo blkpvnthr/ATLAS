@@ -14,6 +14,7 @@ members = [
     "crates/atlas-resource",
     "crates/atlas-provider",
     "crates/atlas-sim",
+    "crates/atlas-verify",
     "crates/atlas-cli",
 ]
 
@@ -40,6 +41,7 @@ atlas-meta = { path = "crates/atlas-meta" }
 atlas-resource = { path = "crates/atlas-resource" }
 atlas-provider = { path = "crates/atlas-provider" }
 atlas-sim = { path = "crates/atlas-sim" }
+atlas-verify = { path = "crates/atlas-verify" }
 
 # External
 num-complex = { version = "0.4", features = ["serde"] }
@@ -57,6 +59,8 @@ lz4_flex = "0.11"
 flate2 = "1"
 # Data parallelism for the M8 accelerated CPU statevector kernel.
 rayon = "1"
+# Cryptographic hashing for M9 content-addressed scientific evidence packages.
+sha2 = "0.10"
 
 [workspace.dependencies.proptest]
 version = "1"
