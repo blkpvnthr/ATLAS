@@ -1,0 +1,42 @@
+# systemd unit for the ATLAS computational service (§8). Install to
+# /etc/systemd/system/atlas-service.service and `systemctl enable --now atlas-service`.
+[Unit]
+Description=ATLAS computational service (simulation-only; $0.00 external budget)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=atlas
+Group=atlas
+WorkingDirectory=/var/lib/atlas
+# Secrets (ATLAS_API_TOKEN) live here, mode 0600, never in the unit file.
+EnvironmentFile=/etc/atlas/atlas-service.env
+ExecStart=/usr/local/bin/atlas-serve
+Restart=on-failure
+RestartSec=3
+
+# Resource limits
+MemoryMax=2G
+CPUQuota=200%
+TasksMax=256
+LimitNOFILE=8192
+
+# Security hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/atlas
+
+# Structured logging to journald
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=atlas-service
+
+[Install]
+WantedBy=multi-user.target

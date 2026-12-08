@@ -124,6 +124,54 @@ pub enum EventPayload {
         /// Free-form note.
         note: String,
     },
+    /// Associates a run with a generic computational workload + experiment
+    /// identity (lineage for the Observatory; §9/§14).
+    WorkloadFamily {
+        /// Workload family (e.g. `feature_selection`, `multi_objective`, `kernel`).
+        family: String,
+        /// Experiment identity (e.g. `E56`).
+        experiment_id: String,
+    },
+    /// Quantum fidelity-kernel workload telemetry (metadata only).
+    KernelMatrix {
+        /// Number of data points (matrix is m×m).
+        m: usize,
+        /// Feature-map repetitions.
+        reps: usize,
+        /// Whether the matrix is symmetric.
+        symmetric: bool,
+        /// Whether the matrix is PSD.
+        psd: bool,
+        /// Minimum eigenvalue.
+        min_eigenvalue: f64,
+    },
+    /// Multi-objective Pareto-front telemetry.
+    ParetoFront {
+        /// Non-dominated front size.
+        front_size: usize,
+        /// Feasible points evaluated.
+        feasible_count: usize,
+        /// Number of objectives.
+        n_objectives: usize,
+    },
+    /// Variational-optimization convergence vs the exact reference.
+    VariationalConvergence {
+        /// Variational energy.
+        energy: f64,
+        /// Exact ground energy (independent reference).
+        exact_ground: f64,
+        /// Absolute error.
+        error: f64,
+    },
+    /// Continuous-optimization progress.
+    ContinuousProgress {
+        /// Problem dimension.
+        dimension: usize,
+        /// Best objective value so far.
+        best_value: f64,
+        /// Optimality gap vs the known optimum, if any.
+        optimality_gap: Option<f64>,
+    },
     /// Explicit simulated-vs-physical provenance.
     Provenance(ExecutionProvenance),
 }
@@ -149,5 +197,47 @@ impl ObservatoryEvent {
         self.schema_version == other.schema_version
             && self.sequence == other.sequence
             && self.payload == other.payload
+    }
+}
+
+#[cfg(test)]
+mod generic_workload_tests {
+    use super::*;
+
+    #[test]
+    fn generic_workload_payloads_round_trip() {
+        let payloads = vec![
+            EventPayload::WorkloadFamily {
+                family: "multi_objective".into(),
+                experiment_id: "E65".into(),
+            },
+            EventPayload::KernelMatrix {
+                m: 8,
+                reps: 2,
+                symmetric: true,
+                psd: true,
+                min_eigenvalue: 1e-9,
+            },
+            EventPayload::ParetoFront {
+                front_size: 3,
+                feasible_count: 6,
+                n_objectives: 2,
+            },
+            EventPayload::VariationalConvergence {
+                energy: -1.0,
+                exact_ground: -1.0,
+                error: 0.0,
+            },
+            EventPayload::ContinuousProgress {
+                dimension: 4,
+                best_value: 0.0,
+                optimality_gap: Some(0.0),
+            },
+        ];
+        for p in payloads {
+            let s = serde_json::to_string(&p).unwrap();
+            let back: EventPayload = serde_json::from_str(&s).unwrap();
+            assert_eq!(p, back);
+        }
     }
 }

@@ -307,6 +307,57 @@ async fn feature_selection_optimization_completes_optimally() {
     assert_eq!(sel.len(), 2);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn server_side_idempotency_dedups_duplicate_submits() {
+    // §7: two submits with the same idempotency key return the SAME run id and
+    // launch only ONE run (server-side dedup; not exactly-once by client alone).
+    let st = state();
+    let body = json!({"algorithm":"ghz","qubits":2,"idempotency_key":"dup-key-1"}).to_string();
+    let mk = || {
+        Request::post("/api/v1/experiments")
+            .header("content-type", "application/json")
+            .header("authorization", "Bearer dev")
+            .body(Body::from(body.clone()))
+            .unwrap()
+    };
+    let id1 = body_json(build_router(st.clone()).oneshot(mk()).await.unwrap()).await["run_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let id2 = body_json(build_router(st.clone()).oneshot(mk()).await.unwrap()).await["run_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(id1, id2, "same idempotency key → same run");
+    let r = poll_until_terminal(&st, &id1).await;
+    assert_eq!(r["status"], "completed");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancel_terminal_and_missing_runs_is_false() {
+    // §7: cancelling a completed run or a nonexistent run reports no cancellation.
+    let st = state();
+    assert!(!st.cancel("no-such-run"));
+    let app = build_router(st.clone());
+    let acc = body_json(
+        app.oneshot(
+            Request::post("/api/v1/experiments")
+                .header("content-type", "application/json")
+                .header("authorization", "Bearer dev")
+                .body(Body::from(
+                    json!({"algorithm":"ghz","qubits":2}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    let id = acc["run_id"].as_str().unwrap().to_string();
+    poll_until_terminal(&st, &id).await;
+    assert!(!st.cancel(&id), "cannot cancel a terminal run");
+}
+
 async fn post_json(st: &AppState, path: &str, body: Value) -> (StatusCode, Value) {
     let resp = build_router(st.clone())
         .oneshot(
