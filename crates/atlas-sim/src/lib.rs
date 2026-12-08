@@ -10,17 +10,24 @@
 //! them under memory/accuracy constraints. MPS / tensor-network representations
 //! are classified SCAFFOLDED (require a complex SVD not yet implemented).
 
-#![forbid(unsafe_code)]
+// `deny` (not `forbid`) so the macOS-only Metal GPU backend can locally
+// `#[allow(unsafe_code)]` for its FFI buffer read-back; all other code is
+// unsafe-free.
+#![deny(unsafe_code)]
 #![warn(missing_docs)]
 
 pub mod density_matrix;
 pub mod dispatch;
 pub mod hw;
+#[cfg(target_os = "macos")]
+pub mod metal_backend;
 pub mod precision;
 pub mod representation;
 
 pub use density_matrix::DensityMatrix;
 pub use hw::{detect_hardware, HardwareProfile};
+#[cfg(target_os = "macos")]
+pub use metal_backend::MetalSimulator;
 pub use representation::{
     admit, select_representation, MemoryEstimate, Representation, RepresentationChoice,
 };

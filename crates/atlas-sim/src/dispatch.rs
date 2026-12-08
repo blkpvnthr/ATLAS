@@ -21,8 +21,10 @@ use crate::representation::{admit, Representation};
 pub enum ActualRepresentation {
     /// Exact f64 statevector.
     ExactStatevectorF64,
-    /// Single-precision statevector (Complex32).
+    /// Single-precision statevector (Complex32) on the CPU.
     Complex32,
+    /// Single-precision statevector executed on the Apple Metal GPU.
+    MetalGpuComplex32,
     /// Density matrix.
     DensityMatrix,
 }
@@ -198,6 +200,66 @@ pub fn execute_complex32_with_contract(
     }
 }
 
+/// Executes `circuit` on the Apple Metal GPU in single precision, honoring the
+/// precision contract against the Complex64 CPU reference. Falls back to f64 CPU
+/// (with a recorded reason, never silently) when f32 cannot meet the contract or
+/// when no Metal device is available.
+///
+/// macOS only — the Metal backend does not exist on other targets.
+///
+/// # Errors
+/// Returns `Err(reason)` when the precision contract is unmet (or no device is
+/// present) and fallback is not permitted — accuracy is never silently reduced.
+#[cfg(target_os = "macos")]
+pub fn execute_metal_gpu_with_contract(
+    circuit: &Circuit,
+    req: &DispatchRequest,
+) -> Result<DispatchRecord, String> {
+    use crate::metal_backend::MetalSimulator;
+    use crate::precision::report_against_reference;
+
+    let est = admit(
+        Representation::ExactStatevector,
+        circuit.n_qubits,
+        0,
+        req.memory_budget,
+    )?;
+
+    let f64_fallback = |reason: String| -> Result<DispatchRecord, String> {
+        if !req.allow_fallback {
+            return Err(reason);
+        }
+        let sv = StateVector::execute(circuit).map_err(|e| e.to_string())?;
+        Ok(DispatchRecord {
+            requested: Representation::ExactStatevector,
+            selected: Representation::ExactStatevector,
+            actual: ActualRepresentation::ExactStatevectorF64,
+            precision: "complex64".into(),
+            bytes: est.bytes,
+            fallback_reason: reason,
+            p_zero: sv.amps[0].norm_sqr(),
+        })
+    };
+
+    let Some(sim) = MetalSimulator::new() else {
+        return f64_fallback("no Metal GPU device available → f64 CPU fallback".into());
+    };
+    let gpu = sim.execute(circuit)?;
+    let report = report_against_reference(circuit, &gpu);
+    match admit_precision(report, &req.precision) {
+        PrecisionDecision::AdmitComplex32(_) => Ok(DispatchRecord {
+            requested: Representation::ExactStatevector,
+            selected: Representation::ExactStatevector,
+            actual: ActualRepresentation::MetalGpuComplex32,
+            precision: format!("complex32 (metal gpu: {})", sim.device_name()),
+            bytes: est.bytes / 2,
+            fallback_reason: String::new(),
+            p_zero: gpu[0].norm_sqr() as f64,
+        }),
+        PrecisionDecision::FallbackComplex64 { reason, .. } => f64_fallback(reason),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,6 +343,26 @@ mod tests {
             max_prob_error: 0.0,
         };
         let fb = execute_complex32_with_contract(&bell(), &strict).unwrap();
+        assert_eq!(fb.actual, ActualRepresentation::ExactStatevectorF64);
+        assert!(!fb.fallback_reason.is_empty());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn metal_gpu_dispatch_admits_or_falls_back() {
+        // Loose contract → GPU single precision is admitted and actually runs on
+        // the GPU (device present on this host).
+        let loose =
+            execute_metal_gpu_with_contract(&bell(), &req(Representation::ExactStatevector, u64::MAX, true))
+                .unwrap();
+        assert_eq!(loose.actual, ActualRepresentation::MetalGpuComplex32);
+        assert!(loose.precision.contains("metal gpu"));
+        assert!((loose.p_zero - 0.5).abs() < 1e-3, "Bell |00> ~0.5, got {}", loose.p_zero);
+
+        // Impossible (bit-exact) contract → explicit f64 fallback, recorded.
+        let mut strict = req(Representation::ExactStatevector, u64::MAX, true);
+        strict.precision = PrecisionContract { min_fidelity: 1.0, max_prob_error: 0.0 };
+        let fb = execute_metal_gpu_with_contract(&bell(), &strict).unwrap();
         assert_eq!(fb.actual, ActualRepresentation::ExactStatevectorF64);
         assert!(!fb.fallback_reason.is_empty());
     }

@@ -112,6 +112,35 @@ pub struct Complex32Report {
     pub norm_drift: f64,
 }
 
+/// Compares arbitrary single-precision amplitudes to the exact Complex64 CPU
+/// reference for `circuit`, producing a [`Complex32Report`]. Used by both the
+/// CPU f32 path ([`validate_complex32`]) and the Metal GPU path so they share
+/// one honest reference comparison.
+#[must_use]
+pub fn report_against_reference(circuit: &Circuit, f32_amps: &[C32]) -> Complex32Report {
+    let reference = StateVector::execute(circuit).expect("f64 reference");
+    let mut overlap_re = 0.0f64;
+    let mut overlap_im = 0.0f64;
+    let mut max_prob_error = 0.0f64;
+    let mut max_amp_error = 0.0f64;
+    let mut f32_norm = 0.0f64;
+    for (r, a) in reference.amps.iter().zip(f32_amps.iter()) {
+        let af = atlas_core::Complex64::new(a.re as f64, a.im as f64);
+        overlap_re += r.re * af.re + r.im * af.im;
+        overlap_im += r.re * af.im - r.im * af.re;
+        max_amp_error = max_amp_error.max((r - af).norm());
+        max_prob_error = max_prob_error.max((r.norm_sqr() - af.norm_sqr()).abs());
+        f32_norm += af.norm_sqr();
+    }
+    Complex32Report {
+        fidelity: overlap_re * overlap_re + overlap_im * overlap_im,
+        max_prob_error,
+        max_amp_error,
+        f32_norm,
+        norm_drift: (f32_norm - 1.0).abs(),
+    }
+}
+
 /// Validates the Complex32 execution of `circuit` against the Complex64 CPU
 /// reference.
 #[must_use]
@@ -198,16 +227,30 @@ pub struct MetalStatus {
 }
 
 impl MetalStatus {
-    /// The current, honest Metal status: device discoverable, f32 precision
-    /// contract defined + verified on CPU, GPU kernels not yet implemented.
+    /// The current, honest Metal status.
+    ///
+    /// M9.1: the GPU statevector kernels (MSL compute shaders + reviewed FFI,
+    /// `crate::metal_backend`) are **implemented and operational on macOS**,
+    /// validated against the Complex64 CPU reference within single-precision
+    /// tolerance. The f64 CPU statevector remains the numerical reference, and
+    /// GPU execution is single precision (`Complex32`) — never substituted for
+    /// a required-f64 workload without an explicit, recorded fallback.
     #[must_use]
     pub fn current(device: Option<String>) -> Self {
+        // On macOS, reflect the operational GPU backend; on other targets the
+        // backend does not exist (kernels not available on this platform).
+        let kernels_implemented = cfg!(target_os = "macos");
+        let note = if kernels_implemented {
+            "metal crate (0.29) wired; MSL GPU statevector kernels (1q/CX/CZ/CP/RZZ) implemented and validated vs the Complex64 CPU reference within f32 tolerance. Single precision only; f64 CPU remains the reference.".to_string()
+        } else {
+            "Metal GPU backend is macOS-only; not available on this target. f64 CPU remains the reference.".to_string()
+        };
         Self {
             device_discovered: device.is_some(),
             device,
-            kernels_implemented: false,
-            precision: "Complex32 (f32) — contract defined & CPU-verified".into(),
-            note: "metal crate (0.33) available; GPU statevector kernels are unfinished engineering (MSL shaders + reviewed FFI). No GPU acceleration claimed; f64 CPU remains the reference.".into(),
+            kernels_implemented,
+            precision: "Complex32 (f32) — Metal GPU kernels operational & CPU-verified".into(),
+            note,
         }
     }
 }
@@ -280,9 +323,12 @@ mod tests {
     fn metal_status_is_honest() {
         let s = MetalStatus::current(Some("Apple M5 Max".into()));
         assert!(s.device_discovered);
-        assert!(
-            !s.kernels_implemented,
-            "must not claim GPU kernels implemented"
+        // Honesty is platform-accurate: GPU kernels are operational on macOS and
+        // genuinely absent elsewhere — never the reverse.
+        assert_eq!(
+            s.kernels_implemented,
+            cfg!(target_os = "macos"),
+            "kernels_implemented must match the platform reality"
         );
     }
 }
