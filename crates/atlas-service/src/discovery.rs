@@ -114,7 +114,7 @@ pub fn optimization_capabilities() -> Value {
             "multi_objective","constrained_allocation","resource_optimization","algorithm_selection"
         ],
         "objectives": ["feature_selection","qubo","expert_weight","registered"],
-        "algorithms": ["exact","greedy","simulated_annealing","qaoa(planned)"],
+        "algorithms": ["exact","greedy","simulated_annealing","qaoa"],
         "data_access": "none — caller supplies coefficients/fingerprints; ATLAS never reads raw datasets",
     })
 }

@@ -6,7 +6,8 @@
 //! genuine optimality gap. No quantum computation is the default — it is chosen
 //! only when explicitly requested and affordable.
 
-use atlas_opt::{BruteForce, ClassicalSolver, Qubo, SimulatedAnnealing};
+use atlas_algorithms::{qaoa::NullObserver, Qaoa, StatevectorBackend};
+use atlas_opt::{qubo_to_ising, BruteForce, ClassicalSolver, Qubo, SimulatedAnnealing};
 use serde_json::json;
 
 use crate::contract::{
@@ -66,10 +67,12 @@ fn solve_qubo(q: &Qubo, req: &OptimizationRequest) -> QuboSolve {
 
     // Exact reference when affordable (used both as a solver and a gap oracle).
     let exact = if q.n <= EXACT_MAX_VARS {
-        BruteForce { max_vars: EXACT_MAX_VARS }
-            .solve(q)
-            .ok()
-            .map(|s| (s.assignment, s.energy))
+        BruteForce {
+            max_vars: EXACT_MAX_VARS,
+        }
+        .solve(q)
+        .ok()
+        .map(|s| (s.assignment, s.energy))
     } else {
         None
     };
@@ -90,6 +93,45 @@ fn solve_qubo(q: &Qubo, req: &OptimizationRequest) -> QuboSolve {
         }
     }
 
+    // Quantum: QAOA (p=1) on the native statevector simulator. Opt-in and
+    // bounded by qubit count; compared against the exact oracle when available.
+    const QAOA_MAX_QUBITS: usize = 12;
+    if allow("qaoa") && q.n <= QAOA_MAX_QUBITS {
+        let ising = qubo_to_ising(q);
+        let qa = Qaoa {
+            depth: 1,
+            ..Default::default()
+        };
+        if let Ok(res) = qa.run(&ising, &StatevectorBackend, &mut NullObserver) {
+            let assignment = res.best_bitstring;
+            let e = q.energy(&assignment);
+            let gap = exact.as_ref().map(|(_, ee)| {
+                let denom = ee.abs().max(1.0);
+                ((e - ee) / denom).abs()
+            });
+            let trajectory = res
+                .convergence
+                .iter()
+                .enumerate()
+                .map(|(i, &v)| TrajectoryPoint {
+                    iter: i as u64,
+                    objective: v,
+                })
+                .collect();
+            return QuboSolve {
+                assignment,
+                algorithm: "qaoa".into(),
+                rationale: format!(
+                    "QAOA p=1 on QUBO→Ising via native statevector ({} qubits); compared to exact where affordable",
+                    q.n
+                ),
+                convergence: Convergence::Converged,
+                trajectory,
+                optimality_gap: gap,
+            };
+        }
+    }
+
     if allow("simulated_annealing") {
         let sa = SimulatedAnnealing {
             seed,
@@ -104,7 +146,10 @@ fn solve_qubo(q: &Qubo, req: &OptimizationRequest) -> QuboSolve {
             assignment: sol.assignment,
             algorithm: "simulated_annealing".into(),
             rationale: if q.n > EXACT_MAX_VARS {
-                format!("n={} exceeds exact threshold {EXACT_MAX_VARS}: SA heuristic", q.n)
+                format!(
+                    "n={} exceeds exact threshold {EXACT_MAX_VARS}: SA heuristic",
+                    q.n
+                )
             } else {
                 "simulated annealing requested".into()
             },
@@ -129,7 +174,10 @@ fn solve_qubo(q: &Qubo, req: &OptimizationRequest) -> QuboSolve {
         algorithm: "greedy".into(),
         rationale: "greedy single-flip local search (baseline)".into(),
         convergence: Convergence::Converged,
-        trajectory: vec![TrajectoryPoint { iter: 0, objective: e }],
+        trajectory: vec![TrajectoryPoint {
+            iter: 0,
+            objective: e,
+        }],
         optimality_gap: gap,
     }
 }
@@ -191,11 +239,13 @@ pub fn solve(req: &OptimizationRequest) -> OptimizationResult {
             result.constraints_satisfied = ok;
             result.constraint_reports = reports
                 .into_iter()
-                .map(|(name, satisfied, detail)| crate::contract::ConstraintReport {
-                    name,
-                    satisfied,
-                    detail,
-                })
+                .map(
+                    |(name, satisfied, detail)| crate::contract::ConstraintReport {
+                        name,
+                        satisfied,
+                        detail,
+                    },
+                )
                 .collect();
             result.convergence = s.convergence;
             result.trajectory = s.trajectory;
@@ -208,7 +258,11 @@ pub fn solve(req: &OptimizationRequest) -> OptimizationResult {
         } => {
             let n = linear.len();
             let mut q = Qubo::zeros(n);
-            let sign = if *sense == ObjectiveSense::Maximize { -1.0 } else { 1.0 };
+            let sign = if *sense == ObjectiveSense::Maximize {
+                -1.0
+            } else {
+                1.0
+            };
             for (i, &l) in linear.iter().enumerate() {
                 q.add_linear(i, sign * l).expect("linear in range");
             }
@@ -353,9 +407,9 @@ fn solve_registered(
             result.objective_value = obj;
             result.convergence = Convergence::Optimal;
             result.optimality_gap = Some(0.0);
-            result.provenance = "positive control: separable discrete sphere (known optimum)".into();
-            result.qualification_note =
-                "Positive control; exact per-coordinate optimum.".into();
+            result.provenance =
+                "positive control: separable discrete sphere (known optimum)".into();
+            result.qualification_note = "Positive control; exact per-coordinate optimum.".into();
             result
         }
         other => {
@@ -444,6 +498,37 @@ mod tests {
     }
 
     #[test]
+    fn qaoa_feature_selection_matches_exact_on_identical_qubo() {
+        // Three features with distinct positive relevance, no constraints:
+        // the optimum selects all three. QAOA (p=1) on the same QUBO→Ising is
+        // compared against the exact oracle; gap must be reported and small.
+        let spec = FeatureSelectionSpec {
+            relevance: vec![5.0, 3.0, 1.0],
+            redundancy: vec![],
+            cost: vec![],
+            lambda_redundancy: 0.0,
+            lambda_cost: 0.0,
+            cardinality: None,
+            lambda_cardinality: 0.0,
+            mandatory: vec![],
+            excluded: vec![],
+            groups: vec![],
+        };
+        let mut req = base(
+            Objective::FeatureSelection(spec),
+            OptimizationKind::FeatureSelection,
+        );
+        req.permitted_algorithms = vec!["qaoa".into()];
+        let r = solve(&req);
+        assert_eq!(r.selected_algorithm, "qaoa");
+        let gap = r.optimality_gap.expect("gap vs exact reported");
+        assert!(gap <= 0.5, "QAOA gap vs exact {gap}");
+        // QAOA should recover the all-selected optimum (objective 9.0).
+        assert!(r.objective_value > 8.9, "objective {}", r.objective_value);
+        assert!(!r.trajectory.is_empty(), "QAOA convergence trace present");
+    }
+
+    #[test]
     fn registered_maxcut_hits_known_optimum() {
         let r = solve(&base(
             Objective::Registered {
@@ -453,7 +538,11 @@ mod tests {
             OptimizationKind::AlgorithmSelection,
         ));
         // Even ring: optimal cut = n = 6.
-        assert!((r.objective_value - 6.0).abs() < 1e-9, "cut {}", r.objective_value);
+        assert!(
+            (r.objective_value - 6.0).abs() < 1e-9,
+            "cut {}",
+            r.objective_value
+        );
         assert_eq!(r.optimality_gap, Some(0.0));
     }
 
@@ -477,6 +566,9 @@ mod tests {
         assert!(r.constraints_satisfied, "simplex must hold");
         let w = r.solution["weights"].as_array().unwrap();
         let w0 = w[0].as_f64().unwrap();
-        assert!(w0 > 0.5, "dominant expert should get majority weight, got {w0}");
+        assert!(
+            w0 > 0.5,
+            "dominant expert should get majority weight, got {w0}"
+        );
     }
 }

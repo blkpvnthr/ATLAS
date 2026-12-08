@@ -105,7 +105,12 @@ pub fn build_qubo(spec: &FeatureSelectionSpec) -> (Qubo, FsLayout) {
             // Default: dominate the objective so the target is respected.
             (big_m(spec) / (n as f64 + 1.0)).max(1.0)
         };
-        add_equality_penalty(&mut q, &(0..n).map(|i| (i, 1.0)).collect::<Vec<_>>(), k as f64, lam);
+        add_equality_penalty(
+            &mut q,
+            &(0..n).map(|i| (i, 1.0)).collect::<Vec<_>>(),
+            k as f64,
+            lam,
+        );
     }
 
     // Mandatory / excluded via big-M on the diagonal.
@@ -193,7 +198,11 @@ pub fn check_constraints(
     selected: &[bool],
 ) -> (bool, Vec<(String, bool, String)>) {
     let mut reports = Vec::new();
-    let count = selected.iter().take(spec.relevance.len()).filter(|&&b| b).count();
+    let count = selected
+        .iter()
+        .take(spec.relevance.len())
+        .filter(|&&b| b)
+        .count();
 
     if let Some(k) = spec.cardinality {
         let ok = count == k;
@@ -205,14 +214,26 @@ pub fn check_constraints(
     }
     for &i in &spec.mandatory {
         let ok = selected.get(i).copied().unwrap_or(false);
-        reports.push(("mandatory".into(), ok, format!("feature {i} must be selected")));
+        reports.push((
+            "mandatory".into(),
+            ok,
+            format!("feature {i} must be selected"),
+        ));
     }
     for &i in &spec.excluded {
         let ok = !selected.get(i).copied().unwrap_or(false);
-        reports.push(("excluded".into(), ok, format!("feature {i} must be excluded")));
+        reports.push((
+            "excluded".into(),
+            ok,
+            format!("feature {i} must be excluded"),
+        ));
     }
     for (gi, g) in spec.groups.iter().enumerate() {
-        let c = g.members.iter().filter(|&&m| selected.get(m).copied().unwrap_or(false)).count();
+        let c = g
+            .members
+            .iter()
+            .filter(|&&m| selected.get(m).copied().unwrap_or(false))
+            .count();
         let ok = c <= g.limit;
         reports.push((
             format!("group[{gi}]"),
@@ -261,7 +282,11 @@ mod tests {
         // Features 0 and 1 are near-duplicates (high redundancy); keep one.
         let spec = FeatureSelectionSpec {
             relevance: vec![1.0, 1.0, 0.9],
-            redundancy: vec![vec![0.0, 10.0, 0.0], vec![10.0, 0.0, 0.0], vec![0.0, 0.0, 0.0]],
+            redundancy: vec![
+                vec![0.0, 10.0, 0.0],
+                vec![10.0, 0.0, 0.0],
+                vec![0.0, 0.0, 0.0],
+            ],
             cost: vec![],
             lambda_redundancy: 1.0,
             lambda_cost: 0.0,
@@ -310,8 +335,8 @@ mod tests {
             lambda_cost: 0.0,
             cardinality: None,
             lambda_cardinality: 0.0,
-            mandatory: vec![0],  // force the near-useless feature 0
-            excluded: vec![2],   // ban the very useful feature 2
+            mandatory: vec![0], // force the near-useless feature 0
+            excluded: vec![2],  // ban the very useful feature 2
             groups: vec![],
         };
         let (q, _) = build_qubo(&spec);
@@ -333,7 +358,10 @@ mod tests {
             lambda_cardinality: 0.0,
             mandatory: vec![],
             excluded: vec![],
-            groups: vec![GroupConstraint { members: vec![0, 1, 2], limit: 1 }],
+            groups: vec![GroupConstraint {
+                members: vec![0, 1, 2],
+                limit: 1,
+            }],
         };
         let (q, _) = build_qubo(&spec);
         let x = solve_exact(&q);

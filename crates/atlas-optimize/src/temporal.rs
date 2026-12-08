@@ -291,7 +291,11 @@ mod tests {
         let r = run_search(&space(), &surr, SearchMethod::Grid, 0, 0);
         assert!(r.exhaustive);
         assert_eq!(r.best_config, vec![7.0, 3.0]);
-        assert!((r.best_score - 0.0).abs() < 1e-9, "peak score 0, got {}", r.best_score);
+        assert!(
+            (r.best_score - 0.0).abs() < 1e-9,
+            "peak score 0, got {}",
+            r.best_score
+        );
     }
 
     #[test]
