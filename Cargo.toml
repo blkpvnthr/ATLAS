@@ -15,6 +15,7 @@ members = [
     "crates/atlas-provider",
     "crates/atlas-sim",
     "crates/atlas-verify",
+    "crates/atlas-optimize",
     # atlas-service (M10 HTTP/WS layer) is under active construction; added to the
     # build members once it compiles end-to-end (scaffold preserved on disk).
     "crates/atlas-cli",
@@ -44,6 +45,7 @@ atlas-resource = { path = "crates/atlas-resource" }
 atlas-provider = { path = "crates/atlas-provider" }
 atlas-sim = { path = "crates/atlas-sim" }
 atlas-verify = { path = "crates/atlas-verify" }
+atlas-optimize = { path = "crates/atlas-optimize" }
 
 # External
 num-complex = { version = "0.4", features = ["serde"] }

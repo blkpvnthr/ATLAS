@@ -1,0 +1,19 @@
+[package]
+name = "atlas-optimize"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ATLAS generalized, domain-independent optimization workloads: a versioned transport-independent OptimizationRequest/Result contract plus declarative objective handlers (feature selection, QUBO, expert-weight, synthetic benchmarks) and adaptive classical/quantum solver selection. Reuses atlas-opt / atlas-meta; never embeds a domain-specific engine."
+
+[dependencies]
+atlas-core.workspace = true
+atlas-opt.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
+
+[dev-dependencies]
