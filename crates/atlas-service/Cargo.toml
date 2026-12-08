@@ -13,6 +13,7 @@ atlas-core.workspace = true
 atlas-quantum.workspace = true
 atlas-algorithms.workspace = true
 atlas-provider.workspace = true
+atlas-interop.workspace = true
 atlas-sim.workspace = true
 atlas-verify.workspace = true
 atlas-optimize.workspace = true

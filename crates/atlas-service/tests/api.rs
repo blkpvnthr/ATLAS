@@ -205,6 +205,41 @@ async fn ghz_experiment_runs_to_verified_completion() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn framework_backend_without_bridge_fails_not_silent_native() {
+    // §5: a requested framework backend must NEVER be silently replaced by
+    // native. With no bridge configured, the run fails explicitly. (Skipped if
+    // a bridge is configured in this process — we never fabricate a pass.)
+    if std::env::var("ATLAS_BRIDGE_PYTHON").is_ok() {
+        return;
+    }
+    let st = state();
+    let app = build_router(st.clone());
+    let resp = app
+        .oneshot(
+            Request::post("/api/v1/experiments")
+                .header("content-type", "application/json")
+                .header("authorization", "Bearer dev")
+                .body(Body::from(
+                    json!({"algorithm":"ghz","qubits":2,"backend":"cirq.simulator"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::ACCEPTED);
+    let run_id = body_json(resp).await["run_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = poll_until_terminal(&st, &run_id).await;
+    assert_eq!(
+        r["status"], "failed",
+        "framework w/o bridge must fail, not run native"
+    );
+    assert_eq!(r["error"]["code"], "framework_unavailable");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nonzero_budget_optimization_is_rejected() {
     let app = build_router(state());
     let resp = app

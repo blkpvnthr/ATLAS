@@ -9,10 +9,13 @@
 //! unless a sampling backend is used, and provenance says so.
 
 use std::f64::consts::PI;
+use std::path::PathBuf;
+use std::time::Duration;
 
 use num_complex::Complex;
 use serde_json::json;
 
+use atlas_interop::{BridgeConfig, QuantumExecutor, SubprocessExecutor};
 use atlas_quantum::{extract, Circuit, Gate, StateVector};
 use atlas_verify::evidence::EvidenceBuilder;
 
@@ -358,17 +361,41 @@ pub fn execute_experiment(
     }
     let reference = sv; // f64 reference final state
 
-    // Representation-aware final state execution.
-    let (final_amps, actual_rep, precision, mut rep_note, rep_observables) =
-        run_representation(requested_representation, &circuit, &reference);
+    // §5 Framework-through-HTTP: a requested framework backend executes the
+    // FINAL state via the Python bridge (the per-gate layers above are the
+    // native f64 reference timeline). Native requests use the representation
+    // path. A requested framework is NEVER silently replaced by native —
+    // bridge-unavailable or a framework error FAILS the run with a clear reason.
+    let (
+        final_amps,
+        actual_rep,
+        precision,
+        rep_note,
+        rep_observables,
+        selected_backend,
+        executing_backend,
+    ) = if is_framework_backend(requested_backend) {
+        let (amps, obs) = execute_framework_final(&circuit, requested_backend, &reference)?;
+        (
+                amps,
+                format!("framework_statevector ({requested_backend})"),
+                "complex64 (framework)".to_string(),
+                format!("Final state executed on {requested_backend} via the Python bridge; layers are the native f64 reference timeline."),
+                obs,
+                requested_backend.to_string(),
+                requested_backend.to_string(),
+            )
+    } else {
+        let (amps, actual, prec, note, obs) =
+            run_representation(requested_representation, &circuit, &reference);
+        let (sel, exec) = resolve_native_backend(requested_backend)?;
+        (amps, actual, prec, note, obs, sel, exec)
+    };
 
     let final_state = state_view(&final_amps, emit_full);
 
     // Numerical verification against an independent reference.
     let verification = verify(algorithm, n, &reference, &final_amps);
-
-    // Backend identity (native in-process is the always-available real backend).
-    let (selected_backend, executing_backend) = resolve_backend(requested_backend, &mut rep_note);
 
     // Content-addressed evidence package.
     let summary = json!({
@@ -631,17 +658,77 @@ fn verify(
     }
 }
 
-fn resolve_backend(requested: &str, note: &mut String) -> (String, String) {
-    // Native in-process statevector is the always-available real backend. A
-    // framework request that is not wired through the in-service bridge falls
-    // back to native, recorded honestly (cross-framework parity is proven by the
-    // interop live tests; wiring it through the service is future work).
+/// Whether a backend id names an external framework (vs native/representation).
+fn is_framework_backend(b: &str) -> bool {
+    b.starts_with("qiskit.") || b.starts_with("cirq.") || b.starts_with("pennylane.")
+}
+
+/// Native backend resolution: only native/empty is accepted here. An unknown
+/// non-framework backend is an explicit error (never silently substituted).
+fn resolve_native_backend(requested: &str) -> Result<(String, String), ApiError> {
     if requested.is_empty() || requested == "native" || requested == "rust.statevector" {
-        ("rust.statevector".into(), "rust.statevector".into())
+        Ok(("rust.statevector".into(), "rust.statevector".into()))
     } else {
-        note.push_str(&format!(
-            " Backend '{requested}' not wired through the service yet → executed on rust.statevector (recorded, not silent)."
-        ));
-        (requested.to_string(), "rust.statevector".into())
+        Err(ApiError::new(
+            "unknown_backend",
+            format!("backend '{requested}' is not a known native or framework backend"),
+        ))
     }
+}
+
+/// Builds the Python-bridge config from the environment, or `None` if the bridge
+/// is not configured / its paths do not exist.
+fn bridge_config_from_env() -> Option<BridgeConfig> {
+    let python_exe = PathBuf::from(std::env::var("ATLAS_BRIDGE_PYTHON").ok()?);
+    let bridge_dir = PathBuf::from(std::env::var("ATLAS_BRIDGE_DIR").ok()?);
+    if !python_exe.exists() || !bridge_dir.exists() {
+        return None;
+    }
+    Some(BridgeConfig {
+        python_exe,
+        bridge_dir,
+        timeout: Duration::from_secs(30),
+    })
+}
+
+/// Executes the circuit's final state on a framework backend via the bridge.
+/// Returns `(final_amplitudes, observables)` including the fidelity vs the native
+/// reference. Errors (never falls back to native silently) if the bridge is
+/// unconfigured or the framework fails.
+fn execute_framework_final(
+    circuit: &Circuit,
+    backend: &str,
+    reference: &StateVector,
+) -> Result<(Vec<Complex<f64>>, serde_json::Value), ApiError> {
+    let cfg = bridge_config_from_env().ok_or_else(|| {
+        ApiError::new(
+            "framework_unavailable",
+            format!(
+                "backend '{backend}' requested but the Python bridge is not configured \
+                 (set ATLAS_BRIDGE_PYTHON + ATLAS_BRIDGE_DIR). NOT substituting native."
+            ),
+        )
+    })?;
+    let exec = SubprocessExecutor::new(backend, cfg);
+    let outcome = exec.run(circuit, None).map_err(|e| {
+        ApiError::new(
+            "framework_error",
+            format!("backend '{backend}' execution failed: {e}. NOT substituting native."),
+        )
+    })?;
+    let amps = outcome.statevector.ok_or_else(|| {
+        ApiError::new(
+            "framework_no_state",
+            format!("backend '{backend}' returned no statevector"),
+        )
+    })?;
+    let fid = fidelity(&reference.amps, &amps);
+    Ok((
+        amps,
+        json!({
+            "framework": outcome.framework,
+            "executing_backend": backend,
+            "fidelity_vs_native": fid,
+        }),
+    ))
 }

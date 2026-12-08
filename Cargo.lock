@@ -199,6 +199,7 @@ version = "0.1.0"
 dependencies = [
  "atlas-algorithms",
  "atlas-core",
+ "atlas-interop",
  "atlas-optimize",
  "atlas-provider",
  "atlas-quantum",
