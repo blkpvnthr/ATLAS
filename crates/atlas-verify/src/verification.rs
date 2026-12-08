@@ -138,8 +138,8 @@ impl StrixAssessment {
     pub fn current() -> Self {
         Self {
             status: StrixStatus::Pending,
-            atlas_contract: "claims-registry + content-addressed evidence packages + Verdict schema".into(),
-            note: "No STRIX repository/endpoint is available in this environment. ATLAS-side integration contract is implemented and locally contract-tested; genuine independent STRIX verification is PENDING and is never fabricated.".into(),
+            atlas_contract: "claims-registry + content-addressed evidence packages (SHA-256 hex) + Verdict schema → maps to STRIX AgentClaim / AgentEvidence(content_hash) / AgentVerificationStatus".into(),
+            note: "M9.1 STRIX discovery: a STRIX repository was located and inspected (closed-loop evidence-grounded verifier). It exposes NO inbound contract for an external engine to submit an evidence package and receive a verdict — its verifiers require STRIX's own internal lineage objects, and `submit_claim` is an in-process model tool, not a network endpoint. A genuine integration would require STRIX to add an authenticated inbound endpoint (e.g. POST /api/verify accepting evidence+claim, mapping to AgentClaim/AgentEvidence and invoking strix.agent.verifier). Modifying STRIX is out of scope, so independent STRIX verification remains PENDING and is never fabricated. ATLAS's evidence hash contract already matches STRIX's (identical SHA-256 hex), so the ATLAS side is integration-ready.".into(),
         }
     }
 }

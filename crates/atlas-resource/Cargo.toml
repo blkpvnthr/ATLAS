@@ -14,8 +14,8 @@ atlas-opt.workspace = true
 atlas-quantum.workspace = true
 atlas-algorithms.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 lz4_flex.workspace = true
 flate2.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true

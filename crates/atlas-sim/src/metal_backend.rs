@@ -17,8 +17,7 @@
 #![allow(unsafe_code)] // FFI read-back from Metal shared buffers only.
 
 use metal::{
-    ComputePipelineState, Device, MTLResourceOptions, MTLSize, Buffer, CommandQueue,
-    CompileOptions,
+    Buffer, CommandQueue, CompileOptions, ComputePipelineState, Device, MTLResourceOptions, MTLSize,
 };
 use num_complex::Complex;
 
@@ -172,13 +171,22 @@ impl MetalSimulator {
         )
     }
 
-    fn dispatch(&self, pipeline: &ComputePipelineState, amp: &Buffer, params: &Buffer, threads: u64) {
+    fn dispatch(
+        &self,
+        pipeline: &ComputePipelineState,
+        amp: &Buffer,
+        params: &Buffer,
+        threads: u64,
+    ) {
         let cb = self.queue.new_command_buffer();
         let enc = cb.new_compute_command_encoder();
         enc.set_compute_pipeline_state(pipeline);
         enc.set_buffer(0, Some(amp), 0);
         enc.set_buffer(1, Some(params), 0);
-        let tg = pipeline.max_total_threads_per_threadgroup().min(threads).max(1);
+        let tg = pipeline
+            .max_total_threads_per_threadgroup()
+            .min(threads)
+            .max(1);
         enc.dispatch_threads(MTLSize::new(threads, 1, 1), MTLSize::new(tg, 1, 1));
         enc.end_encoding();
         cb.commit();
@@ -207,31 +215,65 @@ impl MetalSimulator {
                     q: q as u32,
                     pad: 0,
                     u: [
-                        m[0].re as f32, m[0].im as f32,
-                        m[1].re as f32, m[1].im as f32,
-                        m[2].re as f32, m[2].im as f32,
-                        m[3].re as f32, m[3].im as f32,
+                        m[0].re as f32,
+                        m[0].im as f32,
+                        m[1].re as f32,
+                        m[1].im as f32,
+                        m[2].re as f32,
+                        m[2].im as f32,
+                        m[3].re as f32,
+                        m[3].im as f32,
                     ],
                 };
-                self.dispatch(&self.p_1q, &amp, &self.shared_buffer(std::slice::from_ref(&params)), half);
+                self.dispatch(
+                    &self.p_1q,
+                    &amp,
+                    &self.shared_buffer(std::slice::from_ref(&params)),
+                    half,
+                );
                 continue;
             }
             match *g {
                 Gate::Cx { control, target } => {
-                    let p = Gate2Params { a: control as u32, b: target as u32 };
-                    self.dispatch(&self.p_cx, &amp, &self.shared_buffer(std::slice::from_ref(&p)), half);
+                    let p = Gate2Params {
+                        a: control as u32,
+                        b: target as u32,
+                    };
+                    self.dispatch(
+                        &self.p_cx,
+                        &amp,
+                        &self.shared_buffer(std::slice::from_ref(&p)),
+                        half,
+                    );
                 }
                 Gate::Cz { q0, q1 } => {
-                    let p = Gate2Params { a: q0 as u32, b: q1 as u32 };
-                    self.dispatch(&self.p_cz, &amp, &self.shared_buffer(std::slice::from_ref(&p)), full);
+                    let p = Gate2Params {
+                        a: q0 as u32,
+                        b: q1 as u32,
+                    };
+                    self.dispatch(
+                        &self.p_cz,
+                        &amp,
+                        &self.shared_buffer(std::slice::from_ref(&p)),
+                        full,
+                    );
                 }
-                Gate::Cp { control, target, lambda } => {
+                Gate::Cp {
+                    control,
+                    target,
+                    lambda,
+                } => {
                     let p = GateCpParams {
                         a: control as u32,
                         b: target as u32,
                         phase: [(lambda as f32).cos(), (lambda as f32).sin()],
                     };
-                    self.dispatch(&self.p_cp, &amp, &self.shared_buffer(std::slice::from_ref(&p)), full);
+                    self.dispatch(
+                        &self.p_cp,
+                        &amp,
+                        &self.shared_buffer(std::slice::from_ref(&p)),
+                        full,
+                    );
                 }
                 Gate::Rzz { q0, q1, theta } => {
                     let half_angle = theta as f32 / 2.0;
@@ -241,7 +283,12 @@ impl MetalSimulator {
                         same: [half_angle.cos(), -half_angle.sin()],
                         diff: [half_angle.cos(), half_angle.sin()],
                     };
-                    self.dispatch(&self.p_rzz, &amp, &self.shared_buffer(std::slice::from_ref(&p)), full);
+                    self.dispatch(
+                        &self.p_rzz,
+                        &amp,
+                        &self.shared_buffer(std::slice::from_ref(&p)),
+                        full,
+                    );
                 }
                 ref other => return Err(format!("Metal backend: unsupported gate {other:?}")),
             }
@@ -250,7 +297,10 @@ impl MetalSimulator {
         // Read back from shared memory.
         let ptr = amp.contents() as *const f32;
         let flat_out = unsafe { std::slice::from_raw_parts(ptr, dim * 2) };
-        Ok(flat_out.chunks_exact(2).map(|c| C32::new(c[0], c[1])).collect())
+        Ok(flat_out
+            .chunks_exact(2)
+            .map(|c| C32::new(c[0], c[1]))
+            .collect())
     }
 }
 
@@ -265,12 +315,21 @@ mod tests {
             c.push(Gate::H { q }).unwrap();
         }
         for q in 0..n.saturating_sub(1) {
-            c.push(Gate::Cx { control: q, target: q + 1 }).unwrap();
+            c.push(Gate::Cx {
+                control: q,
+                target: q + 1,
+            })
+            .unwrap();
         }
         for q in 0..n {
             let nb = (q + 1) % n;
             if nb != q {
-                c.push(Gate::Rzz { q0: q, q1: nb, theta: 0.37 }).unwrap();
+                c.push(Gate::Rzz {
+                    q0: q,
+                    q1: nb,
+                    theta: 0.37,
+                })
+                .unwrap();
             }
             c.push(Gate::Rx { q, theta: 0.9 }).unwrap();
             let fb = (q + 2) % n;

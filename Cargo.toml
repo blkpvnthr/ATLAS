@@ -15,6 +15,8 @@ members = [
     "crates/atlas-provider",
     "crates/atlas-sim",
     "crates/atlas-verify",
+    # atlas-service (M10 HTTP/WS layer) is under active construction; added to the
+    # build members once it compiles end-to-end (scaffold preserved on disk).
     "crates/atlas-cli",
 ]
 
@@ -52,7 +54,13 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 thiserror = "1"
 rand = "0.8"
 rand_chacha = "0.3"
-tokio = { version = "1", features = ["sync", "rt", "rt-multi-thread", "macros", "time", "test-util"] }
+tokio = { version = "1", features = ["sync", "rt", "rt-multi-thread", "macros", "time", "net", "test-util"] }
+
+# M10 ATLAS external service layer: versioned HTTP API + WebSocket event gateway
+# that wraps (never duplicates) the existing computational infrastructure.
+axum = { version = "0.8", features = ["ws"] }
+tower-http = { version = "0.6", features = ["cors", "trace"] }
+futures-util = "0.3"
 
 # Real compression codecs for the M6 compression optimizer (pure-Rust backends).
 lz4_flex = "0.11"

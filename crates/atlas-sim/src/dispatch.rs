@@ -27,6 +27,8 @@ pub enum ActualRepresentation {
     MetalGpuComplex32,
     /// Density matrix.
     DensityMatrix,
+    /// Matrix product state (tensor network) with bounded bond dimension.
+    MatrixProductState,
 }
 
 /// Record of a dispatched execution (full provenance).
@@ -132,22 +134,30 @@ pub fn execute_with_representation(
             })
         }
         Representation::MatrixProductState => {
-            // SCAFFOLDED: no operational MPS evolution. Fall back only if allowed.
-            if !req.allow_fallback {
-                return Err(
-                    "MPS representation is SCAFFOLDED (no operational evolution); fallback not permitted".into(),
-                );
-            }
-            let est = admit(Representation::ExactStatevector, n, 0, req.memory_budget)?;
-            let sv = StateVector::execute(circuit).map_err(|e| e.to_string())?;
+            // M9.1 §3.2: operational MPS evolution (validated vs exact statevector).
+            // A bounded bond dimension controls truncation; discarded weight is
+            // tracked and surfaced (never a silent exactness claim).
+            let est = admit_result?;
+            let chi_max = 1usize << n.div_ceil(2).min(8); // exact for these sizes
+            let mut mps = crate::mps::Mps::new_zero(n);
+            mps.apply_circuit(circuit, chi_max, 1e-12)
+                .map_err(|e| e.to_string())?;
+            let amps = mps.to_statevector();
+            let discarded = mps.total_discarded_weight();
             Ok(DispatchRecord {
                 requested,
-                selected: Representation::ExactStatevector,
-                actual: ActualRepresentation::ExactStatevectorF64,
-                precision: "complex64".into(),
+                selected: Representation::MatrixProductState,
+                actual: ActualRepresentation::MatrixProductState,
+                precision: "complex64 (mps)".into(),
                 bytes: est.bytes,
-                fallback_reason: "MPS SCAFFOLDED → exact statevector fallback (permitted)".into(),
-                p_zero: sv.amps[0].norm_sqr(),
+                fallback_reason: if discarded > 1e-12 {
+                    format!(
+                        "MPS truncation at chi_max={chi_max}: discarded weight {discarded:.3e} (approximation, not exact)"
+                    )
+                } else {
+                    String::new()
+                },
+                p_zero: amps[0].norm_sqr(),
             })
         }
     }
@@ -352,36 +362,50 @@ mod tests {
     fn metal_gpu_dispatch_admits_or_falls_back() {
         // Loose contract → GPU single precision is admitted and actually runs on
         // the GPU (device present on this host).
-        let loose =
-            execute_metal_gpu_with_contract(&bell(), &req(Representation::ExactStatevector, u64::MAX, true))
-                .unwrap();
+        let loose = execute_metal_gpu_with_contract(
+            &bell(),
+            &req(Representation::ExactStatevector, u64::MAX, true),
+        )
+        .unwrap();
         assert_eq!(loose.actual, ActualRepresentation::MetalGpuComplex32);
         assert!(loose.precision.contains("metal gpu"));
-        assert!((loose.p_zero - 0.5).abs() < 1e-3, "Bell |00> ~0.5, got {}", loose.p_zero);
+        assert!(
+            (loose.p_zero - 0.5).abs() < 1e-3,
+            "Bell |00> ~0.5, got {}",
+            loose.p_zero
+        );
 
         // Impossible (bit-exact) contract → explicit f64 fallback, recorded.
         let mut strict = req(Representation::ExactStatevector, u64::MAX, true);
-        strict.precision = PrecisionContract { min_fidelity: 1.0, max_prob_error: 0.0 };
+        strict.precision = PrecisionContract {
+            min_fidelity: 1.0,
+            max_prob_error: 0.0,
+        };
         let fb = execute_metal_gpu_with_contract(&bell(), &strict).unwrap();
         assert_eq!(fb.actual, ActualRepresentation::ExactStatevectorF64);
         assert!(!fb.fallback_reason.is_empty());
     }
 
     #[test]
-    fn mps_request_is_scaffolded_and_honest() {
-        // No fallback → error (not silently substituted).
-        let err = execute_with_representation(
+    fn mps_request_actually_runs_mps() {
+        // M9.1: MPS is now operational and actually executes (no scaffolded
+        // fallback). For a Bell state it is exact (no truncation).
+        let r = execute_with_representation(
             &bell(),
             &req(Representation::MatrixProductState, u64::MAX, false),
-        );
-        assert!(err.is_err());
-        // With fallback → statevector, with recorded reason.
-        let ok = execute_with_representation(
-            &bell(),
-            &req(Representation::MatrixProductState, u64::MAX, true),
         )
         .unwrap();
-        assert_eq!(ok.actual, ActualRepresentation::ExactStatevectorF64);
-        assert!(ok.fallback_reason.contains("MPS"));
+        assert_eq!(r.actual, ActualRepresentation::MatrixProductState);
+        assert_eq!(r.selected, Representation::MatrixProductState);
+        assert!(
+            (r.p_zero - 0.5).abs() < 1e-9,
+            "Bell |00> population 0.5, got {}",
+            r.p_zero
+        );
+        assert!(
+            r.fallback_reason.is_empty(),
+            "Bell MPS is exact; no truncation expected, got: {}",
+            r.fallback_reason
+        );
     }
 }

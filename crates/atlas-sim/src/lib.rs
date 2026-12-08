@@ -21,6 +21,7 @@ pub mod dispatch;
 pub mod hw;
 #[cfg(target_os = "macos")]
 pub mod metal_backend;
+pub mod mps;
 pub mod precision;
 pub mod representation;
 
@@ -28,6 +29,7 @@ pub use density_matrix::DensityMatrix;
 pub use hw::{detect_hardware, HardwareProfile};
 #[cfg(target_os = "macos")]
 pub use metal_backend::MetalSimulator;
+pub use mps::{svd, CMatrix, Mps, MpsError};
 pub use representation::{
     admit, select_representation, MemoryEstimate, Representation, RepresentationChoice,
 };
