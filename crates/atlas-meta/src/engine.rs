@@ -82,10 +82,14 @@ pub struct MetaEngine {
     pub weights: Weights,
     /// Hard constraints.
     pub constraints: HardConstraints,
+    /// Zero-cost financial policy (fail-closed; default $0.00).
+    pub cost_policy: atlas_provider::CostPolicy,
+    /// Provider catalog used for cost/authorization classification.
+    pub providers: Vec<atlas_provider::Provider>,
 }
 
 impl MetaEngine {
-    /// New engine with default weights/constraints.
+    /// New engine with default weights/constraints and the zero-cost policy.
     #[must_use]
     pub fn new(available_backends: Vec<String>) -> Self {
         Self {
@@ -94,6 +98,19 @@ impl MetaEngine {
             perf: PerformanceStore::new(),
             weights: Weights::default(),
             constraints: HardConstraints::default(),
+            cost_policy: atlas_provider::CostPolicy::default(),
+            providers: atlas_provider::standard_catalog(),
+        }
+    }
+
+    /// Whether a backend is authorized under the cost policy. Fail-closed: an
+    /// **unregistered** backend (not in the provider catalog) is rejected, as is
+    /// any billable/physical/cloud/unknown-cost provider.
+    #[must_use]
+    pub fn backend_authorized(&self, backend_id: &str) -> bool {
+        match self.providers.iter().find(|p| p.id == backend_id) {
+            Some(p) => atlas_provider::authorize_execution(p, &self.cost_policy).is_ok(),
+            None => false, // unregistered → rejected (fail-closed)
         }
     }
 
@@ -117,6 +134,11 @@ impl MetaEngine {
             };
             for backend in &desc.backend_compat {
                 if !self.available_backends.iter().any(|b| b == backend) {
+                    continue;
+                }
+                // Zero-cost authorization gate (M7.1.1): only policy-authorized,
+                // registered backends are admitted as candidates — fail-closed.
+                if !self.backend_authorized(backend) {
                     continue;
                 }
                 // Predicted latency: performance store if seen, else a capability
@@ -290,6 +312,42 @@ mod tests {
         assert_eq!(dec.outcome.selected.unwrap().backend, "rust.statevector");
         // Prediction error should be small after learning.
         assert!(dec.latency_prediction_error.unwrap() < 1.0);
+    }
+
+    #[test]
+    fn billable_and_unregistered_backends_are_never_admitted() {
+        // Even if a billable / unregistered backend is listed as "available",
+        // the cost-policy gate must exclude it from candidates (fail-closed).
+        let mut eng = MetaEngine::new(vec![
+            "rust.statevector".into(),
+            "amazon.braket".into(),        // billable → rejected
+            "dwave.leap".into(),           // billable → rejected
+            "ibm.hardware".into(),         // physical → rejected
+            "totally.unregistered".into(), // unregistered → rejected
+        ]);
+        // Allow every algorithm's backends to be considered.
+        let cands = eng.candidates(&features(WorkloadClass::GroundState, 3));
+        for c in &cands {
+            assert!(
+                eng.backend_authorized(&c.backend),
+                "unauthorized backend admitted: {}",
+                c.backend
+            );
+            assert_ne!(c.backend, "amazon.braket");
+            assert_ne!(c.backend, "dwave.leap");
+            assert_ne!(c.backend, "ibm.hardware");
+            assert_ne!(c.backend, "totally.unregistered");
+        }
+        assert!(!eng.backend_authorized("amazon.braket"));
+        assert!(!eng.backend_authorized("totally.unregistered"));
+        assert!(eng.backend_authorized("rust.statevector"));
+        // With paid execution still disabled, flipping allow_paid alone must NOT
+        // authorize a disabled provider's physical/cloud kind.
+        eng.cost_policy.allow_paid = true;
+        assert!(
+            !eng.backend_authorized("dwave.leap"),
+            "physical must stay disabled"
+        );
     }
 
     #[test]

@@ -107,6 +107,7 @@ dependencies = [
  "atlas-algorithms",
  "atlas-core",
  "atlas-opt",
+ "atlas-provider",
  "atlas-quantum",
  "atlas-twin",
  "serde",

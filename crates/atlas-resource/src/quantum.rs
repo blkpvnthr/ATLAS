@@ -15,6 +15,7 @@ use atlas_core::{LinearConstraint, Objective, OptimizationProblem, Relation, Sen
 use atlas_opt::{encode, qubo_to_ising, EncodeConfig};
 
 use crate::allocation::{AllocItem, Allocation};
+use crate::placement::{place_exhaustive, PlacedDataset, Placement, StorageTier};
 
 /// Solves memory allocation via QAOA (native simulator), returning the best
 /// feasible allocation reconstructed from the final state.
@@ -121,6 +122,168 @@ mod tests {
             "qaoa utility {} vs dp optimum {}",
             q.utility,
             dp.utility
+        );
+    }
+}
+
+/// Solves storage placement via a QUBO → QAOA (native, $0): one binary per
+/// (dataset, tier) with a one-hot assignment constraint and per-tier capacity
+/// constraints, minimizing `Σ access_freq·latency + size·cost`. Validated by the
+/// caller against the exhaustive optimum.
+///
+/// # Errors
+/// Propagates problem-construction / encoding / QAOA errors.
+pub fn place_qaoa(
+    datasets: &[PlacedDataset],
+    tiers: &[StorageTier],
+    depth: usize,
+) -> atlas_core::Result<Placement> {
+    let nd = datasets.len();
+    let nt = tiers.len();
+    let nvar = nd * nt;
+    let idx = |d: usize, t: usize| d * nt + t;
+
+    // Linear objective: cost of placing dataset d on tier t.
+    let mut linear = vec![0.0; nvar];
+    for d in 0..nd {
+        for t in 0..nt {
+            linear[idx(d, t)] = datasets[d].access_freq * tiers[t].latency_ms
+                + datasets[d].size as f64 * tiers[t].cost_per_byte;
+        }
+    }
+    let objective = Objective {
+        linear,
+        quadratic: vec![],
+        constant: 0.0,
+        sense: Sense::Minimize,
+    };
+
+    // One-hot: each dataset on exactly one tier.
+    let mut constraints = Vec::new();
+    for d in 0..nd {
+        let mut coeffs = vec![0.0; nvar];
+        for t in 0..nt {
+            coeffs[idx(d, t)] = 1.0;
+        }
+        constraints.push(LinearConstraint {
+            coeffs,
+            relation: Relation::Eq,
+            rhs: 1.0,
+            label: format!("one-hot-{d}"),
+        });
+    }
+    // Capacity: Σ_d size_d x_{d,t} ≤ cap_t.
+    for t in 0..nt {
+        let mut coeffs = vec![0.0; nvar];
+        for d in 0..nd {
+            coeffs[idx(d, t)] = datasets[d].size as f64;
+        }
+        constraints.push(LinearConstraint {
+            coeffs,
+            relation: Relation::Le,
+            rhs: tiers[t].capacity as f64,
+            label: format!("cap-{t}"),
+        });
+    }
+
+    let problem = OptimizationProblem::new(nvar, vec![], objective, constraints)?;
+    let encoding = encode(&problem, &EncodeConfig::default())?;
+    let ising = qubo_to_ising(&encoding.qubo);
+    let qaoa = Qaoa {
+        depth,
+        ..Default::default()
+    };
+    let res = qaoa.run(&ising, &StatevectorBackend, &mut NullObserver)?;
+
+    // Reconstruct: among the most-probable feasible basis states, pick the one
+    // with the lowest true placement cost (standard QAOA post-processing —
+    // sample, filter feasible, select the best by the real objective).
+    let mut probs: Vec<(usize, f64)> = res.probabilities.iter().copied().enumerate().collect();
+    probs.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+    let mut best: Option<Placement> = None;
+    for (basis, _) in probs.into_iter().take(64) {
+        let ext: Vec<bool> = (0..ising.n).map(|q| (basis >> q) & 1 == 1).collect();
+        let sel = encoding.project(&ext);
+        if !problem.feasibility(&sel, TOL).feasible {
+            continue;
+        }
+        let mut assignment = vec![None; nd];
+        for d in 0..nd {
+            for t in 0..nt {
+                if sel[idx(d, t)] {
+                    assignment[d] = Some(t);
+                }
+            }
+        }
+        let mut used = vec![0u64; nt];
+        let mut cost = 0.0;
+        for (d, a) in assignment.iter().enumerate() {
+            if let Some(t) = a {
+                used[*t] += datasets[d].size;
+                cost += datasets[d].access_freq * tiers[*t].latency_ms
+                    + datasets[d].size as f64 * tiers[*t].cost_per_byte;
+            }
+        }
+        let feasible = assignment.iter().all(|a| a.is_some())
+            && used.iter().zip(tiers).all(|(u, t)| *u <= t.capacity);
+        if feasible && best.as_ref().map(|b| cost < b.cost).unwrap_or(true) {
+            best = Some(Placement {
+                assignment,
+                cost,
+                feasible,
+            });
+        }
+    }
+    let _ = place_exhaustive; // referenced for the validation caller
+    Ok(best.unwrap_or(Placement {
+        assignment: vec![None; nd],
+        cost: f64::INFINITY,
+        feasible: false,
+    }))
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+    use crate::placement::{place_exhaustive, PlacedDataset, StorageTier};
+
+    #[test]
+    fn placement_qaoa_matches_exhaustive_optimum() {
+        let datasets = vec![
+            PlacedDataset {
+                name: "hot".into(),
+                size: 1,
+                access_freq: 100.0,
+            },
+            PlacedDataset {
+                name: "cold".into(),
+                size: 1,
+                access_freq: 1.0,
+            },
+        ];
+        let tiers = vec![
+            StorageTier {
+                name: "ssd".into(),
+                capacity: 1,
+                latency_ms: 0.1,
+                cost_per_byte: 1.0,
+            },
+            StorageTier {
+                name: "hdd".into(),
+                capacity: 2,
+                latency_ms: 5.0,
+                cost_per_byte: 0.1,
+            },
+        ];
+        let opt = place_exhaustive(&datasets, &tiers);
+        let q = place_qaoa(&datasets, &tiers, 3).unwrap();
+        assert!(q.feasible, "QAOA placement must be feasible");
+        // QAOA recovers the exhaustive optimum cost on this small instance.
+        assert!(
+            (q.cost - opt.cost).abs() < 1e-6,
+            "qaoa {} vs opt {}",
+            q.cost,
+            opt.cost
         );
     }
 }

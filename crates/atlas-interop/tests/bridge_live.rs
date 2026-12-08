@@ -267,3 +267,53 @@ fn persistent_worker_warm_execution_and_per_backend_latency() {
     assert!(worker.is_healthy());
     worker.shutdown();
 }
+
+#[test]
+fn worker_pool_concurrent_real_frameworks() {
+    let Some(cfg) = config() else {
+        eprintln!("skipping: bridge env not set");
+        return;
+    };
+    use atlas_algorithms::qft::qft_circuit;
+    use atlas_interop::{protocol::ExecutionRequest, WorkerPool};
+    use std::sync::Arc;
+
+    // Pool of 3 persistent workers (each a warm process), bounded queue.
+    let cfg2 = cfg.clone();
+    let pool = WorkerPool::new(3, 4, move || {
+        atlas_interop::PersistentWorker::spawn(cfg2.clone())
+    })
+    .expect("pool");
+    let pool = Arc::new(pool);
+
+    let circ = qft_circuit(4);
+    let backends = [
+        "qiskit.aer",
+        "cirq.simulator",
+        "pennylane.default_qubit",
+        "pennylane.lightning_qubit",
+    ];
+    // Submit 12 concurrent statevector requests spread across frameworks.
+    let mut handles = Vec::new();
+    for i in 0..12 {
+        let p = Arc::clone(&pool);
+        let backend = backends[i % backends.len()].to_string();
+        let c = circ.clone();
+        handles.push(std::thread::spawn(move || {
+            let req = ExecutionRequest::statevector(&backend, c, None);
+            let resp = p.submit(req).expect("submit");
+            (backend, resp.ok, resp.statevector.is_some())
+        }));
+    }
+    let mut ok_count = 0;
+    for h in handles {
+        let (backend, ok, has_sv) = h.join().unwrap();
+        assert!(ok && has_sv, "{backend} concurrent execution failed");
+        ok_count += 1;
+    }
+    assert_eq!(
+        ok_count, 12,
+        "all concurrent real-framework jobs must succeed"
+    );
+    eprintln!("worker pool: 12 concurrent jobs across 4 frameworks via 3 persistent workers — OK");
+}

@@ -14,6 +14,7 @@ atlas-opt.workspace = true
 atlas-quantum.workspace = true
 atlas-algorithms.workspace = true
 atlas-twin.workspace = true
+atlas-provider.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
