@@ -20,13 +20,151 @@ use atlas_quantum::{extract, Circuit, Gate, StateVector};
 use atlas_verify::evidence::EvidenceBuilder;
 
 use crate::model::{
-    ApiError, CircuitView, GateView, LayerView, RunResult, StateView, VerificationView,
+    ApiError, CircuitView, GateView, LayerView, MeasurementView, RepresentationDetail, RunResult,
+    StateView, VerificationView,
 };
 
 /// Max qubits for which full amplitude/probability/phase vectors are emitted.
 const FULL_STATE_MAX_QUBITS: usize = 12;
 /// Max recorded layers (timeline is strided if the circuit is longer).
 const MAX_LAYERS: usize = 48;
+/// Number of highest-probability basis states retained when a state is too
+/// large to emit in full (`n > FULL_STATE_MAX_QUBITS`).
+const TOP_K_STATES: usize = 64;
+/// Probabilities below this are treated as numerically zero and never retained
+/// (so e.g. a large GHZ reports only its genuine nonzero basis states).
+const PROB_EPSILON: f64 = 1e-15;
+/// Default measurement RNG seed when the request omits one (recorded on the wire).
+const DEFAULT_SAMPLING_SEED: u64 = 0x5EED_A71A5;
+/// Resource-safety cap on executed shots.
+const MAX_SHOTS: u32 = 10_000_000;
+
+/// A resolved state representation: full vectors, or top-K retained states.
+struct StateRepr {
+    amplitudes: Vec<[f64; 2]>,
+    probabilities: Vec<f64>,
+    phases: Vec<f64>,
+    basis_indices: Option<Vec<usize>>,
+    omitted_mass: f64,
+    truncated: bool,
+    kept: usize,
+    total: usize,
+}
+
+/// Builds the wire representation for `amps`. For `emit_full` returns every
+/// basis state (no `basis_indices`); otherwise returns ONLY the top
+/// [`TOP_K_STATES`] highest-probability states (negligible states dropped),
+/// reporting their global indices and the explicitly-omitted probability mass.
+/// Retained states are NEVER renormalized.
+fn build_state_repr(amps: &[Complex<f64>], emit_full: bool) -> StateRepr {
+    let total = amps.len();
+    if emit_full {
+        return StateRepr {
+            amplitudes: amps.iter().map(|z| [z.re, z.im]).collect(),
+            probabilities: amps.iter().map(|z| z.norm_sqr()).collect(),
+            phases: amps.iter().map(|z| z.im.atan2(z.re)).collect(),
+            basis_indices: None,
+            omitted_mass: 0.0,
+            truncated: false,
+            kept: total,
+            total,
+        };
+    }
+    let probs: Vec<f64> = amps.iter().map(|z| z.norm_sqr()).collect();
+    // Indices sorted by probability (desc), ties broken by index (asc) for
+    // deterministic output.
+    let mut order: Vec<usize> = (0..total).collect();
+    order.sort_by(|&a, &b| {
+        probs[b]
+            .partial_cmp(&probs[a])
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(a.cmp(&b))
+    });
+    let kept_idx: Vec<usize> = order
+        .into_iter()
+        .take(TOP_K_STATES)
+        .filter(|&i| probs[i] > PROB_EPSILON)
+        .collect();
+    let retained: f64 = kept_idx.iter().map(|&i| probs[i]).sum();
+    let amplitudes = kept_idx.iter().map(|&i| [amps[i].re, amps[i].im]).collect();
+    let probabilities = kept_idx.iter().map(|&i| probs[i]).collect();
+    let phases = kept_idx
+        .iter()
+        .map(|&i| amps[i].im.atan2(amps[i].re))
+        .collect();
+    let kept = kept_idx.len();
+    StateRepr {
+        amplitudes,
+        probabilities,
+        phases,
+        basis_indices: Some(kept_idx),
+        omitted_mass: (1.0 - retained).max(0.0),
+        truncated: kept < total,
+        kept,
+        total,
+    }
+}
+
+/// High-qubit-first basis label for a little-endian amplitude `index`
+/// (bit k = qubit k), e.g. index 5 on 3 qubits → `"101"`.
+fn basis_label(index: usize, n_qubits: usize) -> String {
+    (0..n_qubits)
+        .rev()
+        .map(|q| if (index >> q) & 1 == 1 { '1' } else { '0' })
+        .collect()
+}
+
+/// Draws `shots` seeded measurement samples from the EXACT final distribution
+/// and summarizes them (counts, frequencies, sampling error, total-variation
+/// distance to the analytic distribution). Genuine finite-shot sampling — the
+/// analytic probabilities are untouched.
+fn build_measurement(reference: &StateVector, n: usize, requested_shots: u32, seed: Option<u64>) -> MeasurementView {
+    let used_seed = seed.unwrap_or(DEFAULT_SAMPLING_SEED);
+    let executed = requested_shots.min(MAX_SHOTS);
+    let exact_probs = extract::probabilities(reference);
+    let counts_idx = extract::sample_counts(reference, u64::from(executed), used_seed);
+
+    let exec_f = f64::from(executed);
+    let mut counts: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
+    let mut frequencies: std::collections::BTreeMap<String, f64> = std::collections::BTreeMap::new();
+    for (&idx, &c) in &counts_idx {
+        let label = basis_label(idx, n);
+        counts.insert(label.clone(), c);
+        frequencies.insert(label, if exec_f > 0.0 { c as f64 / exec_f } else { 0.0 });
+    }
+
+    // Worst-case standard error of a frequency estimate across basis states.
+    let sampling_uncertainty = if exec_f > 0.0 {
+        exact_probs
+            .iter()
+            .map(|&p| (p * (1.0 - p) / exec_f).sqrt())
+            .fold(0.0, f64::max)
+    } else {
+        0.0
+    };
+
+    // Total-variation distance between the sampled and exact distributions.
+    let mut tv = 0.0;
+    for (i, &p) in exact_probs.iter().enumerate() {
+        let f = counts_idx
+            .get(&i)
+            .map(|&c| if exec_f > 0.0 { c as f64 / exec_f } else { 0.0 })
+            .unwrap_or(0.0);
+        tv += (f - p).abs();
+    }
+    let max_total_variation_vs_exact = 0.5 * tv;
+
+    MeasurementView {
+        requested_shots,
+        executed_shots: executed,
+        counts,
+        frequencies,
+        basis: "computational".to_string(),
+        seed: used_seed,
+        sampling_uncertainty,
+        max_total_variation_vs_exact,
+    }
+}
 
 /// Renders a gate for the frontend circuit view.
 #[must_use]
@@ -299,15 +437,7 @@ fn parse_gate(op: &str, q: &[usize], p: &[f64]) -> Option<Gate> {
 }
 
 fn snapshot(sv: &StateVector, n: usize, index: usize, label: String, emit_full: bool) -> LayerView {
-    let (amplitudes, probabilities, phases) = if emit_full {
-        (
-            sv.amps.iter().map(|z| [z.re, z.im]).collect(),
-            extract::probabilities(sv),
-            extract::phases(sv),
-        )
-    } else {
-        (vec![], vec![], vec![])
-    };
+    let repr = build_state_repr(&sv.amps, emit_full);
     let entropy = if n >= 2 {
         extract::entanglement_entropy(sv, &[0])
     } else {
@@ -316,11 +446,13 @@ fn snapshot(sv: &StateVector, n: usize, index: usize, label: String, emit_full: 
     LayerView {
         index,
         label,
-        amplitudes,
-        probabilities,
-        phases,
+        amplitudes: repr.amplitudes,
+        probabilities: repr.probabilities,
+        phases: repr.phases,
         entanglement_entropy: entropy,
-        truncated: !emit_full,
+        truncated: repr.truncated,
+        basis_indices: repr.basis_indices,
+        omitted_probability_mass: repr.truncated.then_some(repr.omitted_mass),
     }
 }
 
@@ -328,12 +460,15 @@ fn snapshot(sv: &StateVector, n: usize, index: usize, label: String, emit_full: 
 ///
 /// `evidence_seq` is a monotonic sequence for the content-addressed evidence
 /// package. `emit_layer` is called for each recorded layer (for live streaming).
+#[allow(clippy::too_many_arguments)]
 pub fn execute_experiment(
     algorithm: &str,
     n: usize,
     params: &serde_json::Value,
     requested_backend: &str,
     requested_representation: &str,
+    shots: u32,
+    seed: Option<u64>,
     evidence_seq: u64,
     mut emit_layer: impl FnMut(&LayerView),
 ) -> Result<RunResult, ApiError> {
@@ -392,7 +527,33 @@ pub fn execute_experiment(
         (amps, actual, prec, note, obs, sel, exec)
     };
 
-    let final_state = state_view(&final_amps, emit_full);
+    let final_repr = build_state_repr(&final_amps, emit_full);
+    let representation_detail = Some(RepresentationDetail {
+        mode: if !final_repr.truncated {
+            "full"
+        } else if final_repr.kept > 0 {
+            "top_k"
+        } else {
+            "omitted"
+        }
+        .to_string(),
+        kept: final_repr.kept,
+        total: final_repr.total,
+        retained_probability_mass: 1.0 - final_repr.omitted_mass,
+        omitted_probability_mass: final_repr.omitted_mass,
+    });
+    let final_state = StateView {
+        amplitudes: final_repr.amplitudes,
+        probabilities: final_repr.probabilities,
+        phases: final_repr.phases,
+        truncated: final_repr.truncated,
+        basis_indices: final_repr.basis_indices,
+        omitted_probability_mass: final_repr.truncated.then_some(final_repr.omitted_mass),
+    };
+
+    // Genuine finite-shot measurement sampling (opt-in via shots > 0). Sampled
+    // from the EXACT final distribution; analytic probabilities are unchanged.
+    let measurement = (shots > 0).then(|| build_measurement(&reference, n, shots, seed));
 
     // Numerical verification against an independent reference.
     let verification = verify(algorithm, n, &reference, &final_amps);
@@ -428,26 +589,16 @@ pub fn execute_experiment(
         cost_usd: 0.0,
         evidence_hash: pkg.content_hash,
         provenance: format!(
-            "exact statevector evolution (complex64 reference); probabilities are analytic (not shot-sampled). {rep_note}"
+            "exact statevector evolution (complex64 reference); probabilities are analytic (not shot-sampled){}. {rep_note}",
+            if shots > 0 {
+                "; measurement block carries SEEDED finite-shot samples drawn from the exact distribution"
+            } else {
+                ""
+            }
         ),
+        measurement,
+        representation_detail,
     })
-}
-
-fn state_view(amps: &[Complex<f64>], emit_full: bool) -> StateView {
-    if !emit_full {
-        return StateView {
-            amplitudes: vec![],
-            probabilities: vec![],
-            phases: vec![],
-            truncated: true,
-        };
-    }
-    StateView {
-        amplitudes: amps.iter().map(|z| [z.re, z.im]).collect(),
-        probabilities: amps.iter().map(|z| z.norm_sqr()).collect(),
-        phases: amps.iter().map(|z| z.im.atan2(z.re)).collect(),
-        truncated: false,
-    }
 }
 
 /// Runs the requested representation for the final state, returning
@@ -731,4 +882,111 @@ fn execute_framework_final(
             "fidelity_vs_native": fid,
         }),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn run_ghz(n: usize, shots: u32, seed: Option<u64>) -> RunResult {
+        execute_experiment(
+            "ghz",
+            n,
+            &json!({}),
+            "native",
+            "exact_statevector",
+            shots,
+            seed,
+            1,
+            |_| {},
+        )
+        .expect("ghz runs")
+    }
+
+    #[test]
+    fn exact_run_has_no_measurement_and_full_representation() {
+        // shots == 0 ⇒ analytic behavior is UNCHANGED (no measurement block).
+        let r = run_ghz(3, 0, None);
+        assert!(r.measurement.is_none(), "exact run must omit measurement");
+        let rep = r.representation_detail.expect("representation detail present");
+        assert_eq!(rep.mode, "full");
+        assert_eq!(rep.kept, 8);
+        assert_eq!(rep.total, 8);
+        assert!((rep.retained_probability_mass - 1.0).abs() < 1e-9);
+        assert!(!r.final_state.truncated);
+        assert!(r.final_state.basis_indices.is_none());
+        assert_eq!(r.final_state.probabilities.len(), 8);
+    }
+
+    #[test]
+    fn seeded_sampling_converges_and_is_reproducible() {
+        let shots = 40_000u32;
+        let r = run_ghz(3, shots, Some(7));
+        let m = r.measurement.expect("measurement present when shots > 0");
+        assert_eq!(m.requested_shots, shots);
+        assert_eq!(m.executed_shots, shots);
+        assert_eq!(m.seed, 7);
+        assert_eq!(m.basis, "computational");
+        // GHZ concentrates on |000⟩ and |111⟩ only.
+        for label in m.counts.keys() {
+            assert!(label == "000" || label == "111", "unexpected label {label}");
+        }
+        let f000 = m.frequencies["000"];
+        let f111 = m.frequencies["111"];
+        assert!((f000 - 0.5).abs() < 0.03, "freq(000)={f000}");
+        assert!((f111 - 0.5).abs() < 0.03, "freq(111)={f111}");
+        // Frequencies sum to 1 and total variation vs exact is small.
+        assert!((f000 + f111 - 1.0).abs() < 1e-9);
+        assert!(m.max_total_variation_vs_exact < 0.03, "TV={}", m.max_total_variation_vs_exact);
+        assert!(m.sampling_uncertainty > 0.0 && m.sampling_uncertainty.is_finite());
+
+        // Same seed ⇒ identical counts; different seed ⇒ different realization.
+        let r2 = run_ghz(3, shots, Some(7));
+        assert_eq!(m.counts, r2.measurement.unwrap().counts);
+        let r3 = run_ghz(3, shots, Some(8));
+        assert_ne!(m.counts, r3.measurement.unwrap().counts);
+    }
+
+    #[test]
+    fn default_seed_is_recorded_when_absent() {
+        let r = run_ghz(2, 1000, None);
+        let m = r.measurement.expect("measurement present");
+        assert_eq!(m.seed, DEFAULT_SAMPLING_SEED);
+    }
+
+    #[test]
+    fn large_ghz_returns_top_k_with_two_nonzero_states() {
+        // n > FULL_STATE_MAX_QUBITS ⇒ top-K retention, NOT empty arrays.
+        let n = 14usize;
+        let r = run_ghz(n, 0, None);
+        let fs = &r.final_state;
+        assert!(fs.truncated, "large state must be marked truncated");
+        let idx = fs.basis_indices.clone().expect("basis_indices present in top-K mode");
+        // Exactly the two genuine nonzero basis states: |0…0⟩ and |1…1⟩.
+        assert_eq!(idx.len(), 2, "GHZ has exactly two nonzero states");
+        assert!(idx.contains(&0) && idx.contains(&((1usize << n) - 1)));
+        assert_eq!(fs.probabilities.len(), 2);
+        assert_eq!(fs.amplitudes.len(), 2);
+        // Retained mass ~1.0, omitted ~0.0 — and NEVER renormalized.
+        let retained: f64 = fs.probabilities.iter().sum();
+        assert!((retained - 1.0).abs() < 1e-9, "retained {retained}");
+        assert!(fs.omitted_probability_mass.unwrap() < 1e-9);
+
+        let rep = r.representation_detail.expect("representation detail present");
+        assert_eq!(rep.mode, "top_k");
+        assert_eq!(rep.kept, 2);
+        assert_eq!(rep.total, 1usize << n);
+        assert!((rep.retained_probability_mass - 1.0).abs() < 1e-9);
+        assert!(rep.omitted_probability_mass < 1e-9);
+    }
+
+    #[test]
+    fn basis_label_is_high_qubit_first_little_endian() {
+        // index 5 = 0b101 on 3 qubits: bit0=1 (q0), bit1=0 (q1), bit2=1 (q2).
+        // High-qubit-first ⇒ "101".
+        assert_eq!(basis_label(5, 3), "101");
+        assert_eq!(basis_label(1, 3), "001");
+        assert_eq!(basis_label(4, 3), "100");
+    }
 }

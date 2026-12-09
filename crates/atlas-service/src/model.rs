@@ -136,29 +136,87 @@ pub struct LayerView {
     pub index: usize,
     /// Human label, e.g. `after H[0]`.
     pub label: String,
-    /// Complex amplitudes as `[re, im]` per basis state (empty if truncated).
+    /// Complex amplitudes as `[re, im]`. Full vector for small states; only the
+    /// retained top-K entries (aligned with `basis_indices`) when truncated.
     pub amplitudes: Vec<[f64; 2]>,
-    /// Per-basis probabilities.
+    /// Per-basis probabilities (full, or top-K retained when truncated).
     pub probabilities: Vec<f64>,
-    /// Per-basis phases (radians).
+    /// Per-basis phases (radians) (full, or top-K retained when truncated).
     pub phases: Vec<f64>,
     /// Bipartite entanglement entropy (qubit 0 vs rest), in bits.
     pub entanglement_entropy: f64,
-    /// True if the full amplitude vector was omitted (large state).
+    /// True if any basis state was omitted (large state → top-K retained only).
     pub truncated: bool,
+    /// Global basis index of each retained state (same order as `amplitudes`).
+    /// Present ONLY in top-K mode; omitted for full states.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basis_indices: Option<Vec<usize>>,
+    /// Probability mass dropped by top-K retention (`1 - Σ retained`). Present
+    /// ONLY in top-K mode; omitted for full states.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub omitted_probability_mass: Option<f64>,
 }
 
 /// The final state (same shape as a layer without the label).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StateView {
-    /// Complex amplitudes as `[re, im]` per basis state (empty if truncated).
+    /// Complex amplitudes as `[re, im]`. Full vector for small states; only the
+    /// retained top-K entries (aligned with `basis_indices`) when truncated.
     pub amplitudes: Vec<[f64; 2]>,
-    /// Per-basis probabilities.
+    /// Per-basis probabilities (full, or top-K retained when truncated).
     pub probabilities: Vec<f64>,
-    /// Per-basis phases (radians).
+    /// Per-basis phases (radians) (full, or top-K retained when truncated).
     pub phases: Vec<f64>,
-    /// True if amplitudes were omitted (large state).
+    /// True if any basis state was omitted (large state → top-K retained only).
     pub truncated: bool,
+    /// Global basis index of each retained state (same order as `amplitudes`).
+    /// Present ONLY in top-K mode; omitted for full states.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basis_indices: Option<Vec<usize>>,
+    /// Probability mass dropped by top-K retention (`1 - Σ retained`). Present
+    /// ONLY in top-K mode; omitted for full states.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub omitted_probability_mass: Option<f64>,
+}
+
+/// How the reported state was represented on the wire (M10 resource-aware
+/// rendering). `mode` is `full` (all basis states), `top_k` (only the highest
+/// probability states retained), or `omitted` (no states retained).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RepresentationDetail {
+    /// Representation mode: `full` | `top_k` | `omitted`.
+    pub mode: String,
+    /// Number of basis states actually reported.
+    pub kept: usize,
+    /// Total number of basis states (`2^n`).
+    pub total: usize,
+    /// Probability mass covered by the retained states (`Σ retained`).
+    pub retained_probability_mass: f64,
+    /// Probability mass dropped (`1 - retained_probability_mass`).
+    pub omitted_probability_mass: f64,
+}
+
+/// Genuine finite-shot measurement sampling of the final state (M10 §13). Present
+/// ONLY when the request asked for `shots > 0`; exact-probability runs omit it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MeasurementView {
+    /// Shots the client requested.
+    pub requested_shots: u32,
+    /// Shots actually drawn (may be capped for resource safety).
+    pub executed_shots: u32,
+    /// Basis-label → observed count. Labels are high-qubit-first bitstrings
+    /// (e.g. `"101"`), matching the little-endian amplitude index (bit k = qubit k).
+    pub counts: std::collections::BTreeMap<String, u64>,
+    /// Basis-label → observed frequency (`count / executed_shots`).
+    pub frequencies: std::collections::BTreeMap<String, f64>,
+    /// Measurement basis (`computational`).
+    pub basis: String,
+    /// The actual RNG seed used (recorded for reproducibility).
+    pub seed: u64,
+    /// `max_i sqrt(p_i (1 - p_i) / shots)` — standard error of the frequency estimate.
+    pub sampling_uncertainty: f64,
+    /// `0.5 · Σ_i |freq_i − p_exact_i|` — total-variation distance to the exact distribution.
+    pub max_total_variation_vs_exact: f64,
 }
 
 /// Numerical verification of a run (M10 §12). Internal (ATLAS) verification —
@@ -214,6 +272,14 @@ pub struct RunResult {
     pub evidence_hash: String,
     /// Honest provenance of the reported probabilities/state.
     pub provenance: String,
+    /// Finite-shot measurement sampling, present ONLY when `shots > 0` was
+    /// requested. Exact-probability runs omit this (analytic behavior unchanged).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measurement: Option<MeasurementView>,
+    /// How the reported state was represented (full / top-K / omitted). Present
+    /// for circuit experiments; omitted for non-circuit optimization workloads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub representation_detail: Option<RepresentationDetail>,
 }
 
 /// A durable run record (persisted lifecycle + result).

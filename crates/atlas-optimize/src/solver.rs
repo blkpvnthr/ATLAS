@@ -6,7 +6,7 @@
 //! genuine optimality gap. No quantum computation is the default — it is chosen
 //! only when explicitly requested and affordable.
 
-use atlas_algorithms::{qaoa::NullObserver, Qaoa, StatevectorBackend};
+use atlas_algorithms::{qaoa::NullObserver, Qaoa, StatevectorBackend, VariationalMethod};
 use atlas_opt::{qubo_to_ising, BruteForce, ClassicalSolver, Qubo, SimulatedAnnealing};
 use serde_json::json;
 
@@ -57,6 +57,10 @@ struct QuboSolve {
     convergence: Convergence,
     trajectory: Vec<TrajectoryPoint>,
     optimality_gap: Option<f64>,
+    /// Final/best continuous parameter vector (e.g. QAOA angles), if any.
+    best_params: Option<Vec<f64>>,
+    /// Termination reason reported by the algorithm, if any.
+    termination_reason: Option<String>,
 }
 
 /// Solves a QUBO (minimization) with adaptive algorithm selection.
@@ -89,6 +93,8 @@ fn solve_qubo(q: &Qubo, req: &OptimizationRequest) -> QuboSolve {
                 convergence: Convergence::Optimal,
                 trajectory: vec![],
                 optimality_gap: Some(0.0),
+                best_params: None,
+                termination_reason: Some("exact_enumeration_complete".into()),
             };
         }
     }
@@ -109,6 +115,7 @@ fn solve_qubo(q: &Qubo, req: &OptimizationRequest) -> QuboSolve {
                 let denom = ee.abs().max(1.0);
                 ((e - ee) / denom).abs()
             });
+            // Derivative-free (Nelder–Mead): no per-iteration gradient norm.
             let trajectory = res
                 .convergence
                 .iter()
@@ -116,6 +123,7 @@ fn solve_qubo(q: &Qubo, req: &OptimizationRequest) -> QuboSolve {
                 .map(|(i, &v)| TrajectoryPoint {
                     iter: i as u64,
                     objective: v,
+                    gradient_norm: None,
                 })
                 .collect();
             return QuboSolve {
@@ -128,6 +136,64 @@ fn solve_qubo(q: &Qubo, req: &OptimizationRequest) -> QuboSolve {
                 convergence: Convergence::Converged,
                 trajectory,
                 optimality_gap: gap,
+                best_params: Some(res.best_params),
+                termination_reason: Some(format!(
+                    "nelder_mead_finished ({} iterations, diff={})",
+                    res.convergence.len(),
+                    res.diff_method
+                )),
+            };
+        }
+    }
+
+    // Quantum: QAOA (p=1) optimized by GRADIENT DESCENT using exact
+    // parameter-shift gradients. Opt-in via the `qaoa_gradient` algorithm id.
+    // This path genuinely computes a per-iteration gradient norm.
+    if allow("qaoa_gradient") && q.n <= QAOA_MAX_QUBITS {
+        let ising = qubo_to_ising(q);
+        let qa = Qaoa {
+            depth: 1,
+            method: VariationalMethod::GradientDescent {
+                learning_rate: 0.1,
+                steps: 80,
+            },
+            ..Default::default()
+        };
+        if let Ok(res) = qa.run(&ising, &StatevectorBackend, &mut NullObserver) {
+            let assignment = res.best_bitstring;
+            let e = q.energy(&assignment);
+            let gap = exact.as_ref().map(|(_, ee)| {
+                let denom = ee.abs().max(1.0);
+                ((e - ee) / denom).abs()
+            });
+            // Parameter-shift: surface the genuine per-iteration gradient norm.
+            let trajectory = res
+                .convergence
+                .iter()
+                .enumerate()
+                .map(|(i, &v)| TrajectoryPoint {
+                    iter: i as u64,
+                    objective: v,
+                    gradient_norm: res.grad_norm_trace.get(i).copied(),
+                })
+                .collect();
+            let termination_reason = match res.grad_norm_trace.last() {
+                Some(&g) if g < 1e-8 => "gradient_converged".to_string(),
+                Some(_) => "max_steps_reached".to_string(),
+                None => "no_iterations".to_string(),
+            };
+            return QuboSolve {
+                assignment,
+                algorithm: "qaoa_gradient".into(),
+                rationale: format!(
+                    "QAOA p=1 gradient descent (parameter-shift, diff={}) on QUBO→Ising via native statevector ({} qubits)",
+                    res.diff_method, q.n
+                ),
+                convergence: Convergence::Converged,
+                trajectory,
+                optimality_gap: gap,
+                best_params: Some(res.best_params),
+                termination_reason: Some(termination_reason),
             };
         }
     }
@@ -157,8 +223,11 @@ fn solve_qubo(q: &Qubo, req: &OptimizationRequest) -> QuboSolve {
             trajectory: vec![TrajectoryPoint {
                 iter: sa.sweeps as u64,
                 objective: sol.energy,
+                gradient_norm: None,
             }],
             optimality_gap: gap,
+            best_params: None,
+            termination_reason: Some(format!("simulated_annealing_complete ({} sweeps)", sa.sweeps)),
         };
     }
 
@@ -177,8 +246,11 @@ fn solve_qubo(q: &Qubo, req: &OptimizationRequest) -> QuboSolve {
         trajectory: vec![TrajectoryPoint {
             iter: 0,
             objective: e,
+            gradient_norm: None,
         }],
         optimality_gap: gap,
+        best_params: None,
+        termination_reason: Some("greedy_local_optimum".into()),
     }
 }
 
@@ -218,6 +290,8 @@ pub fn solve(req: &OptimizationRequest) -> OptimizationResult {
         cost_usd: 0.0,
         provenance: "deterministic classical optimization (CPU, exact simulation of the objective)".into(),
         qualification_note: "Reports numerical correctness and optimization quality only. Downstream PREDICTIVE performance is NOT measured by ATLAS (caller's responsibility).".into(),
+        best_params: None,
+        termination_reason: None,
     };
 
     match &req.objective {
@@ -250,6 +324,8 @@ pub fn solve(req: &OptimizationRequest) -> OptimizationResult {
             result.convergence = s.convergence;
             result.trajectory = s.trajectory;
             result.optimality_gap = s.optimality_gap;
+            result.best_params = s.best_params;
+            result.termination_reason = s.termination_reason;
         }
         Objective::Qubo {
             linear,
@@ -279,6 +355,8 @@ pub fn solve(req: &OptimizationRequest) -> OptimizationResult {
             result.convergence = s.convergence;
             result.trajectory = s.trajectory;
             result.optimality_gap = s.optimality_gap;
+            result.best_params = s.best_params;
+            result.termination_reason = s.termination_reason;
         }
         Objective::ExpertWeight(spec) => {
             let (w, obj, traj) = solve_expert_weight(spec, req.seed.unwrap_or(0));
@@ -320,6 +398,7 @@ pub fn solve(req: &OptimizationRequest) -> OptimizationResult {
                 .map(|(i, &v)| TrajectoryPoint {
                     iter: i as u64,
                     objective: v,
+                    gradient_norm: None,
                 })
                 .collect();
             result.constraints_satisfied = true;
@@ -384,6 +463,7 @@ fn solve_expert_weight(
             traj.push(TrajectoryPoint {
                 iter: it,
                 objective: obj(&w),
+                gradient_norm: None,
             });
         }
     }
@@ -391,6 +471,7 @@ fn solve_expert_weight(
     traj.push(TrajectoryPoint {
         iter: 400,
         objective: f,
+        gradient_norm: None,
     });
     (w, f, traj)
 }
@@ -570,6 +651,75 @@ mod tests {
         // QAOA should recover the all-selected optimum (objective 9.0).
         assert!(r.objective_value > 8.9, "objective {}", r.objective_value);
         assert!(!r.trajectory.is_empty(), "QAOA convergence trace present");
+    }
+
+    #[test]
+    fn qaoa_gradient_surfaces_per_iteration_gradient_norm() {
+        // A small QUBO solved by the QAOA parameter-shift gradient path.
+        let req = {
+            let mut r = base(
+                Objective::Qubo {
+                    linear: vec![-1.0, -1.0, -1.0],
+                    quadratic: vec![(0, 1, 0.5), (1, 2, 0.5)],
+                    sense: ObjectiveSense::Minimize,
+                },
+                OptimizationKind::Hyperparameter,
+            );
+            r.permitted_algorithms = vec!["qaoa_gradient".into()];
+            r
+        };
+        let r = solve(&req);
+        assert_eq!(r.selected_algorithm, "qaoa_gradient");
+        // Trajectory present with objective values at each point.
+        assert!(!r.trajectory.is_empty(), "gradient trajectory present");
+        assert!(r.trajectory.iter().all(|p| p.objective.is_finite()));
+        // Gradient norm is genuinely computed (non-null) on the parameter-shift path.
+        let with_grad = r
+            .trajectory
+            .iter()
+            .filter(|p| p.gradient_norm.is_some())
+            .count();
+        assert!(with_grad > 0, "parameter-shift path must report gradient_norm");
+        assert!(r
+            .trajectory
+            .iter()
+            .filter_map(|p| p.gradient_norm)
+            .all(|g| g.is_finite() && g >= 0.0));
+        // Best params (QAOA angles) and a termination reason are surfaced.
+        let bp = r.best_params.expect("best_params present for QAOA");
+        assert_eq!(bp.len(), 2, "p=1 QAOA has [gamma, beta]");
+        assert!(r.termination_reason.is_some(), "termination_reason present");
+    }
+
+    #[test]
+    fn qaoa_nelder_mead_reports_best_params_but_no_gradient() {
+        // The derivative-free default QAOA path: best_params present, but no
+        // per-iteration gradient_norm.
+        let spec = FeatureSelectionSpec {
+            relevance: vec![5.0, 3.0, 1.0],
+            redundancy: vec![],
+            cost: vec![],
+            lambda_redundancy: 0.0,
+            lambda_cost: 0.0,
+            cardinality: None,
+            lambda_cardinality: 0.0,
+            mandatory: vec![],
+            excluded: vec![],
+            groups: vec![],
+        };
+        let mut req = base(
+            Objective::FeatureSelection(spec),
+            OptimizationKind::FeatureSelection,
+        );
+        req.permitted_algorithms = vec!["qaoa".into()];
+        let r = solve(&req);
+        assert_eq!(r.selected_algorithm, "qaoa");
+        assert!(r.best_params.is_some(), "QAOA surfaces best_params");
+        assert!(r.termination_reason.is_some());
+        assert!(
+            r.trajectory.iter().all(|p| p.gradient_norm.is_none()),
+            "derivative-free Nelder–Mead has no gradient_norm"
+        );
     }
 
     #[test]

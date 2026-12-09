@@ -158,6 +158,8 @@ async fn submit_experiment(
             .representation
             .clone()
             .unwrap_or_else(|| "exact_statevector".into()),
+        shots: req.shots.unwrap_or(0),
+        seed: req.seed,
     };
     let id = state.submit(
         "experiment",

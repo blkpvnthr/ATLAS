@@ -146,6 +146,10 @@ pub enum ExecKind {
         backend: String,
         /// Requested representation.
         representation: String,
+        /// Measurement shots (0 ⇒ exact probabilities only, no sampling).
+        shots: u32,
+        /// Deterministic measurement seed (None ⇒ engine default).
+        seed: Option<u64>,
     },
     /// A generalized optimization workload.
     Optimization(Box<atlas_optimize::OptimizationRequest>),
@@ -164,12 +168,23 @@ pub struct AppState {
     sem: Arc<Semaphore>,
     queued: Arc<AtomicU64>,
     cfg: Config,
+    /// Persistent system probe for genuine host/process metrics (refreshed on
+    /// each telemetry call so CPU usage reflects the inter-poll interval).
+    sys: Arc<Mutex<sysinfo::System>>,
+    /// This process's PID (for resident-memory lookup); `None` if unavailable.
+    pid: Option<sysinfo::Pid>,
+    /// Last (unix_ms, total_runs) snapshot, for inter-poll throughput.
+    tp_window: Arc<Mutex<Option<(u64, usize)>>>,
 }
 
 impl AppState {
     /// New state with the given config.
     #[must_use]
     pub fn new(cfg: Config) -> Self {
+        // Prime a system probe so the first CPU reading has a prior baseline.
+        let mut sys = sysinfo::System::new();
+        sys.refresh_cpu_usage();
+        let pid = sysinfo::get_current_pid().ok();
         Self {
             store: Arc::new(RwLock::new(HashMap::new())),
             order: Arc::new(RwLock::new(Vec::new())),
@@ -181,6 +196,9 @@ impl AppState {
             sem: Arc::new(Semaphore::new(cfg.max_concurrency)),
             queued: Arc::new(AtomicU64::new(0)),
             cfg,
+            sys: Arc::new(Mutex::new(sys)),
+            pid,
+            tp_window: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -451,16 +469,69 @@ impl AppState {
         }
     }
 
-    /// Queue/worker telemetry snapshot.
+    /// Queue/worker telemetry snapshot, enriched with genuine host/process
+    /// resource metrics. Any metric that genuinely cannot be measured is
+    /// serialized as `null` (never fabricated).
     #[must_use]
     pub fn telemetry(&self) -> serde_json::Value {
+        let (cpu_utilization, process_memory_mb) = self.resource_metrics();
+        let throughput = self.throughput_now();
         json!({
             "max_concurrency": self.cfg.max_concurrency,
             "available_slots": self.sem.available_permits(),
             "queued": self.queued.load(Ordering::SeqCst),
             "max_queue": self.cfg.max_queue,
             "total_runs": self.order.read().unwrap().len(),
+            // Host-level average CPU utilization over the inter-poll interval,
+            // in 0..1 (null if the probe could not produce a finite value).
+            "cpu_utilization": cpu_utilization,
+            "cpu_scope": "host",
+            // This process's resident set size in MiB (null if unavailable).
+            "process_memory_mb": process_memory_mb,
+            // Run-submission throughput (runs/sec) over the interval since the
+            // previous telemetry poll (null on the first poll / zero interval).
+            "throughput": throughput,
         })
+    }
+
+    /// Genuine (host CPU utilization 0..1, process resident MiB) — each `None`
+    /// when the metric cannot be measured. Never fabricated.
+    fn resource_metrics(&self) -> (Option<f64>, Option<f64>) {
+        let mut sys = self.sys.lock().unwrap();
+        sys.refresh_cpu_usage();
+        let cpu_pct = f64::from(sys.global_cpu_usage());
+        let cpu = if cpu_pct.is_finite() && cpu_pct >= 0.0 {
+            Some((cpu_pct / 100.0).clamp(0.0, 1.0))
+        } else {
+            None
+        };
+        let mem = self.pid.and_then(|pid| {
+            sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+            sys.process(pid).map(|p| p.memory() as f64 / 1_048_576.0)
+        });
+        (cpu, mem)
+    }
+
+    /// Run-submission throughput (runs/sec) over the interval since the previous
+    /// telemetry poll. Returns `None` on the first poll or a zero interval; also
+    /// records the new snapshot for the next call.
+    fn throughput_now(&self) -> Option<f64> {
+        let total = self.order.read().unwrap().len();
+        let now = now_ms();
+        let mut w = self.tp_window.lock().unwrap();
+        let out = match *w {
+            Some((prev_ms, prev_total)) if now > prev_ms => {
+                let dt = (now - prev_ms) as f64 / 1000.0;
+                if dt > 0.0 {
+                    Some(total.saturating_sub(prev_total) as f64 / dt)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        *w = Some((now, total));
+        out
     }
 }
 
@@ -473,6 +544,8 @@ fn execute(exec: ExecKind, hub: &EventHub, run_id: &str, seq: u64) -> Result<Run
             params,
             backend,
             representation,
+            shots,
+            seed,
         } => {
             let emit = |lv: &crate::model::LayerView| {
                 hub.publish(
@@ -482,9 +555,12 @@ fn execute(exec: ExecKind, hub: &EventHub, run_id: &str, seq: u64) -> Result<Run
                         "index": lv.index,
                         "label": lv.label,
                         "entanglement_entropy": lv.entanglement_entropy,
-                        // Bounded: probabilities only for small states; full
+                        // Bounded: probabilities only for small/top-K states; full
                         // amplitudes are retrieved via the REST run record.
                         "probabilities": if lv.probabilities.len() <= 64 { json!(lv.probabilities) } else { json!(null) },
+                        // Global basis indices of retained states (top-K mode only).
+                        "basis_indices": lv.basis_indices,
+                        "truncated": lv.truncated,
                     }),
                 );
             };
@@ -494,6 +570,8 @@ fn execute(exec: ExecKind, hub: &EventHub, run_id: &str, seq: u64) -> Result<Run
                 &params,
                 &backend,
                 &representation,
+                shots,
+                seed,
                 seq,
                 emit,
             )
@@ -503,7 +581,15 @@ fn execute(exec: ExecKind, hub: &EventHub, run_id: &str, seq: u64) -> Result<Run
             hub.publish(
                 run_id,
                 "trajectory",
-                json!({ "algorithm": out.selected_algorithm, "objective": out.objective_value, "points": out.trajectory }),
+                json!({
+                    "algorithm": out.selected_algorithm,
+                    "objective": out.objective_value,
+                    // Each point may carry a genuine per-iteration gradient_norm
+                    // (null for derivative-free methods).
+                    "points": out.trajectory,
+                    "best_params": out.best_params,
+                    "termination_reason": out.termination_reason,
+                }),
             );
             Ok(optimization_result_to_run(&out, seq))
         }
@@ -535,6 +621,8 @@ fn optimization_result_to_run(out: &atlas_optimize::OptimizationResult, seq: u64
             probabilities: vec![],
             phases: vec![],
             truncated: true,
+            basis_indices: None,
+            omitted_probability_mass: None,
         },
         observables: serde_json::to_value(out).unwrap_or(serde_json::Value::Null),
         verification: crate::model::VerificationView {
@@ -553,5 +641,53 @@ fn optimization_result_to_run(out: &atlas_optimize::OptimizationResult, seq: u64
         cost_usd: out.cost_usd,
         evidence_hash: pkg.content_hash,
         provenance: out.provenance.clone(),
+        measurement: None,
+        representation_detail: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Asserts a telemetry field is either JSON null or a finite, non-negative
+    /// number (never fabricated, never garbage).
+    fn null_or_finite_nonneg(v: &serde_json::Value, name: &str) {
+        if v.is_null() {
+            return;
+        }
+        let x = v.as_f64().unwrap_or_else(|| panic!("{name} must be a number or null, got {v}"));
+        assert!(x.is_finite() && x >= 0.0, "{name} = {x} must be finite & non-negative");
+    }
+
+    #[test]
+    fn telemetry_carries_genuine_resource_fields() {
+        let state = AppState::new(Config::default());
+
+        let t1 = state.telemetry();
+        // Existing queue/worker fields preserved.
+        assert_eq!(t1["max_concurrency"], json!(Config::default().max_concurrency));
+        assert!(t1.get("available_slots").is_some());
+        assert_eq!(t1["total_runs"], json!(0));
+
+        // New resource fields present and well-formed.
+        assert!(t1.get("cpu_utilization").is_some());
+        assert!(t1.get("process_memory_mb").is_some());
+        assert!(t1.get("throughput").is_some());
+        assert_eq!(t1["cpu_scope"], json!("host"));
+        null_or_finite_nonneg(&t1["cpu_utilization"], "cpu_utilization");
+        null_or_finite_nonneg(&t1["process_memory_mb"], "process_memory_mb");
+        null_or_finite_nonneg(&t1["throughput"], "throughput");
+
+        // CPU utilization, when present, is a fraction in 0..=1.
+        if let Some(c) = t1["cpu_utilization"].as_f64() {
+            assert!((0.0..=1.0).contains(&c), "cpu_utilization {c} out of 0..1");
+        }
+        // Throughput is null on the first poll (no prior window).
+        assert!(t1["throughput"].is_null(), "first poll has no throughput window");
+
+        // A second poll still yields well-formed fields (throughput now derivable).
+        let t2 = state.telemetry();
+        null_or_finite_nonneg(&t2["throughput"], "throughput (2nd poll)");
     }
 }

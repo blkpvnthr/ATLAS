@@ -249,6 +249,11 @@ pub struct TrajectoryPoint {
     pub iter: u64,
     /// Best objective value so far (in the request's sense).
     pub objective: f64,
+    /// L2 norm of the gradient at this iteration, when the algorithm genuinely
+    /// computes one (e.g. the QAOA parameter-shift path). `None`/omitted for
+    /// derivative-free methods (Nelder–Mead, exact, greedy).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gradient_norm: Option<f64>,
 }
 
 /// A per-constraint satisfaction record.
@@ -300,4 +305,12 @@ pub struct OptimizationResult {
     /// Explicit note separating numerical correctness / optimization quality /
     /// (unmeasured) predictive performance.
     pub qualification_note: String,
+    /// Final/best parameter vector, when the algorithm optimizes a continuous
+    /// parameter vector (e.g. QAOA angles). `None`/omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub best_params: Option<Vec<f64>>,
+    /// Why the run terminated (e.g. `gradient_converged`, `max_steps_reached`,
+    /// `exact_enumeration_complete`), when the algorithm reports it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub termination_reason: Option<String>,
 }
