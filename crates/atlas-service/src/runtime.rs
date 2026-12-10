@@ -535,6 +535,23 @@ impl AppState {
     }
 }
 
+/// Max per-iteration pacing (ms) accepted for Observatory paced streaming. Clamps a caller value
+/// so a single run can never hold a worker slot for an unbounded time (admission safety).
+const MAX_PACED_MS: u64 = 250;
+/// Cap on the number of paced points emitted for one run (longer trajectories are strided).
+const MAX_PACED_POINTS: usize = 120;
+
+/// Reads the opt-in Observatory paced-streaming pacing from a request's `partition_metadata`
+/// (`{"observatory_stream":{"pacing_ms":N}}`), clamped to `[0, MAX_PACED_MS]`. `None` ⇒ no paced
+/// streaming (the default single-batch trajectory event is emitted instead).
+fn observatory_stream_pacing(meta: &serde_json::Value) -> Option<u64> {
+    let pacing = meta
+        .get("observatory_stream")?
+        .get("pacing_ms")?
+        .as_u64()?;
+    Some(pacing.min(MAX_PACED_MS))
+}
+
 /// Executes a run (blocking); publishes layer/trajectory events via the hub.
 fn execute(exec: ExecKind, hub: &EventHub, run_id: &str, seq: u64) -> Result<RunResult, ApiError> {
     match exec {
@@ -578,19 +595,54 @@ fn execute(exec: ExecKind, hub: &EventHub, run_id: &str, seq: u64) -> Result<Run
         }
         ExecKind::Optimization(req) => {
             let out = atlas_optimize::solve(&req);
-            hub.publish(
-                run_id,
-                "trajectory",
-                json!({
-                    "algorithm": out.selected_algorithm,
-                    "objective": out.objective_value,
-                    // Each point may carry a genuine per-iteration gradient_norm
-                    // (null for derivative-free methods).
-                    "points": out.trajectory,
-                    "best_params": out.best_params,
-                    "termination_reason": out.termination_reason,
-                }),
-            );
+            // Opt-in PACED streaming for Observatory live-observation. When the caller sets
+            // `partition_metadata.observatory_stream.pacing_ms`, emit the GENUINE trajectory
+            // points one-by-one over wall-clock time (so a browser can watch — and PAUSE its
+            // view of — a long-running stream while this run stays `Running` and the event
+            // sequence advances). The values are the real ATLAS-computed trajectory; only the
+            // EMISSION is paced — no computational data is fabricated. Pacing is clamped and the
+            // point count is strided so a worker slot is never held unboundedly (admission-safe).
+            match observatory_stream_pacing(&req.partition_metadata) {
+                Some(pacing_ms) if !out.trajectory.is_empty() => {
+                    let pts = &out.trajectory;
+                    let stride = pts.len().div_ceil(MAX_PACED_POINTS).max(1);
+                    let total = pts.len();
+                    for (i, pt) in pts.iter().enumerate().step_by(stride) {
+                        hub.publish(
+                            run_id,
+                            "trajectory",
+                            json!({
+                                "algorithm": out.selected_algorithm,
+                                "iter": pt.iter,
+                                "objective": pt.objective,
+                                "gradient_norm": pt.gradient_norm,
+                                "index": i,
+                                "total": total,
+                                "paced": true,
+                            }),
+                        );
+                        if pacing_ms > 0 {
+                            std::thread::sleep(std::time::Duration::from_millis(pacing_ms));
+                        }
+                    }
+                }
+                _ => {
+                    // Default: a single batch `trajectory` event carrying the full genuine
+                    // trajectory (each point may have a per-iteration gradient_norm; null for
+                    // derivative-free methods).
+                    hub.publish(
+                        run_id,
+                        "trajectory",
+                        json!({
+                            "algorithm": out.selected_algorithm,
+                            "objective": out.objective_value,
+                            "points": out.trajectory,
+                            "best_params": out.best_params,
+                            "termination_reason": out.termination_reason,
+                        }),
+                    );
+                }
+            }
             Ok(optimization_result_to_run(&out, seq))
         }
     }
@@ -658,6 +710,27 @@ mod tests {
         }
         let x = v.as_f64().unwrap_or_else(|| panic!("{name} must be a number or null, got {v}"));
         assert!(x.is_finite() && x >= 0.0, "{name} = {x} must be finite & non-negative");
+    }
+
+    #[test]
+    fn observatory_stream_pacing_parses_and_clamps() {
+        // Absent / wrong-shaped metadata ⇒ no paced streaming.
+        assert_eq!(observatory_stream_pacing(&json!(null)), None);
+        assert_eq!(observatory_stream_pacing(&json!({ "other": 1 })), None);
+        assert_eq!(observatory_stream_pacing(&json!({ "observatory_stream": {} })), None);
+        // A valid pacing is returned; an excessive one is clamped to the admission cap.
+        assert_eq!(
+            observatory_stream_pacing(&json!({ "observatory_stream": { "pacing_ms": 100 } })),
+            Some(100)
+        );
+        assert_eq!(
+            observatory_stream_pacing(&json!({ "observatory_stream": { "pacing_ms": 10_000 } })),
+            Some(MAX_PACED_MS)
+        );
+        assert_eq!(
+            observatory_stream_pacing(&json!({ "observatory_stream": { "pacing_ms": 0 } })),
+            Some(0)
+        );
     }
 
     #[test]
