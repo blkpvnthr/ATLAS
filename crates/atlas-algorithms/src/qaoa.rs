@@ -252,6 +252,19 @@ impl Qaoa {
                 steps,
             } => {
                 let mut params = seed_params.clone();
+                // Track the best-seen iterate. Fixed-step gradient descent on the
+                // non-convex QAOA energy landscape is NOT monotone: with a bounded
+                // step budget the last iterate frequently overshoots the minimum
+                // and can be worse than an earlier iterate (and even worse than the
+                // seed). Returning the argmin of ⟨H_C⟩ over all evaluated iterates
+                // is standard optimizer hygiene — it strictly dominates returning
+                // the final iterate, is deterministic, and matches the Nelder–Mead
+                // branch (which returns its best simplex vertex). The per-iteration
+                // dynamics, convergence trace, and gradient-norm trace are
+                // unchanged; only the RETURNED point changes.
+                // See docs/observatory/QAOA_GRADIENT_QUALIFICATION.md.
+                let mut best_x = params.clone();
+                let mut best_val = f64::INFINITY;
                 for _ in 0..steps {
                     let (value, _) = self.expectation(ising, &ham, backend, &params)?;
                     let grad = self.parameter_gradient(ising, &ham, backend, &params)?;
@@ -260,6 +273,10 @@ impl Qaoa {
                     observer.on_convergence(iter_counter, value);
                     convergence.push(value);
                     grad_norm_trace.push(gnorm);
+                    if value < best_val {
+                        best_val = value;
+                        best_x = params.clone();
+                    }
                     iter_counter += 1;
                     if gnorm < 1e-8 {
                         break;
@@ -268,7 +285,7 @@ impl Qaoa {
                         *p -= learning_rate * g;
                     }
                 }
-                (params, DiffMethod::ParameterShift.as_str())
+                (best_x, DiffMethod::ParameterShift.as_str())
             }
         };
 
@@ -493,5 +510,173 @@ impl Qaoa {
             state.run(&lc).expect("run layer");
             observer.on_intermediate_state(layer + 1, &state);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::StatevectorBackend;
+    use atlas_opt::{qubo_to_ising, BruteForce, ClassicalSolver, Qubo};
+    use rand::{Rng, SeedableRng};
+    use rand_chacha::ChaCha20Rng;
+
+    /// Reconstructs the deterministic random MaxCut instance
+    /// `rand_maxcut_n{n}_s{seed}` used by the qualification harness
+    /// (examples/qaoa_gradient_qualification.rs): Erdős–Rényi edges (p = 0.5)
+    /// encoded as a minimization QUBO `minimize -cut`. Returns the equivalent
+    /// Ising and its exact ground energy.
+    fn rand_maxcut(n: usize, seed: u64) -> (Ising, f64) {
+        let mut rng = ChaCha20Rng::seed_from_u64(1000 + n as u64 * 10 + seed);
+        let mut q = Qubo::zeros(n);
+        for i in 0..n {
+            for j in (i + 1)..n {
+                if rng.gen::<f64>() < 0.5 {
+                    q.add_linear(i, -1.0).unwrap();
+                    q.add_linear(j, -1.0).unwrap();
+                    q.add_quadratic(i, j, 2.0).unwrap();
+                }
+            }
+        }
+        let ground = BruteForce::default().solve(&q).unwrap().energy;
+        (qubo_to_ising(&q), ground)
+    }
+
+    /// Regression guard for the best-seen fix: on an instance where fixed-step
+    /// gradient descent is non-monotone (overshoots), `run` must return the best
+    /// evaluated iterate — no worse than the seed, and equal to the minimum of
+    /// the recorded convergence trace. The pre-fix code returned the last
+    /// iterate and would violate both invariants here.
+    #[test]
+    fn qaoa_gradient_returns_best_seen_not_last_iterate() {
+        let (ising, _ground) = rand_maxcut(8, 2); // overshooting instance (p=1, lr=0.1)
+        let backend = StatevectorBackend;
+        let qa = Qaoa {
+            depth: 1,
+            method: VariationalMethod::GradientDescent {
+                learning_rate: 0.1,
+                steps: 80,
+            },
+            ..Default::default()
+        };
+        let res = qa.run(&ising, &backend, &mut NullObserver).unwrap();
+
+        let seed_exp = res.convergence[0];
+        let min_traj = res
+            .convergence
+            .iter()
+            .cloned()
+            .fold(f64::INFINITY, f64::min);
+
+        // Returned expectation is the best evaluated iterate (= min of trace).
+        assert!(
+            (res.best_expectation - min_traj).abs() < 1e-9,
+            "best_expectation {} should equal min trajectory {}",
+            res.best_expectation,
+            min_traj
+        );
+        // ...and never worse than the (already strong) grid seed.
+        assert!(
+            res.best_expectation <= seed_exp + 1e-9,
+            "best_expectation {} must not exceed seed {}",
+            res.best_expectation,
+            seed_exp
+        );
+        // This instance genuinely overshoots: the raw descent left the minimum,
+        // so the best iterate is strictly better than the final recorded value.
+        let last_traj = *res.convergence.last().unwrap();
+        assert!(
+            min_traj < last_traj - 1e-6,
+            "expected a non-monotone (overshooting) descent: min {min_traj} vs last {last_traj}"
+        );
+    }
+
+    /// Headline correctness: on a non-monotone instance where the pre-fix path
+    /// returned a wrong bitstring (optimality gap up to 1.0), returning the
+    /// best-seen iterate recovers the exact classical optimum — matching the
+    /// Nelder–Mead reference.
+    #[test]
+    fn qaoa_gradient_recovers_optimum_where_fixed_step_overshoots() {
+        // Both instances had a pre-fix optimality gap of 1.0 (completely wrong
+        // bitstring); the best-seen fix recovers the exact optimum.
+        for &(n, seed) in &[(8usize, 2u64), (10, 3)] {
+            let (ising, ground) = rand_maxcut(n, seed);
+            let backend = StatevectorBackend;
+            let qa = Qaoa {
+                depth: 1,
+                method: VariationalMethod::GradientDescent {
+                    learning_rate: 0.1,
+                    steps: 80,
+                },
+                ..Default::default()
+            };
+            let res = qa.run(&ising, &backend, &mut NullObserver).unwrap();
+            assert!(
+                (res.best_bitstring_energy - ground).abs() < 1e-9,
+                "n{n}_s{seed}: recovered energy {} vs ground {}",
+                res.best_bitstring_energy,
+                ground
+            );
+        }
+    }
+
+    /// The best-seen result must match the Nelder–Mead reference bitstring energy
+    /// on these MaxCut instances (both should reach the exact optimum).
+    #[test]
+    fn qaoa_gradient_matches_nelder_mead_reference_bitstring() {
+        for &(n, seed) in &[(6usize, 1u64), (8, 2)] {
+            let (ising, _ground) = rand_maxcut(n, seed);
+            let backend = StatevectorBackend;
+            let nm = Qaoa {
+                depth: 1,
+                method: VariationalMethod::NelderMead,
+                ..Default::default()
+            };
+            let gd = Qaoa {
+                depth: 1,
+                method: VariationalMethod::GradientDescent {
+                    learning_rate: 0.1,
+                    steps: 80,
+                },
+                ..Default::default()
+            };
+            let r_nm = nm.run(&ising, &backend, &mut NullObserver).unwrap();
+            let r_gd = gd.run(&ising, &backend, &mut NullObserver).unwrap();
+            assert!(
+                (r_nm.best_bitstring_energy - r_gd.best_bitstring_energy).abs() < 1e-9,
+                "n{n}_s{seed}: NM {} vs GD {}",
+                r_nm.best_bitstring_energy,
+                r_gd.best_bitstring_energy
+            );
+        }
+    }
+
+    /// The fix changes only the RETURNED point, not the descent dynamics: the
+    /// convergence trace and gradient-norm trace are still produced per step, and
+    /// the run remains fully deterministic.
+    #[test]
+    fn qaoa_gradient_preserves_traces_and_determinism() {
+        let (ising, _) = rand_maxcut(8, 2);
+        let backend = StatevectorBackend;
+        let qa = Qaoa {
+            depth: 1,
+            method: VariationalMethod::GradientDescent {
+                learning_rate: 0.1,
+                steps: 80,
+            },
+            ..Default::default()
+        };
+        let a = qa.run(&ising, &backend, &mut NullObserver).unwrap();
+        let b = qa.run(&ising, &backend, &mut NullObserver).unwrap();
+        assert_eq!(a.convergence, b.convergence, "trajectory deterministic");
+        assert_eq!(a.grad_norm_trace, b.grad_norm_trace, "grad trace deterministic");
+        assert_eq!(a.best_params, b.best_params, "returned params deterministic");
+        assert_eq!(a.diff_method, "parameter_shift");
+        assert_eq!(
+            a.convergence.len(),
+            a.grad_norm_trace.len(),
+            "one objective + grad-norm sample per step"
+        );
+        assert!(a.grad_norm_trace.iter().all(|g| g.is_finite() && *g >= 0.0));
     }
 }

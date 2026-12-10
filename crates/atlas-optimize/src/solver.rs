@@ -692,6 +692,46 @@ mod tests {
     }
 
     #[test]
+    fn qaoa_gradient_production_path_recovers_optimum_on_overshooting_instance() {
+        // Reconstruct the deterministic random MaxCut `rand_maxcut_n8_s2` used by
+        // the qualification harness — an instance on which the PRE-FIX fixed-step
+        // gradient descent overshot and returned a wrong bitstring (optimality
+        // gap ≈ 1.0). With the best-seen fix the production `solve` path must now
+        // report a near-zero gap versus the exact oracle.
+        use rand::{Rng, SeedableRng};
+        use rand_chacha::ChaCha20Rng;
+        let n = 8usize;
+        let mut rng = ChaCha20Rng::seed_from_u64(1000 + n as u64 * 10 + 2);
+        let mut linear = vec![0.0; n];
+        let mut quad: Vec<(usize, usize, f64)> = Vec::new();
+        for i in 0..n {
+            for j in (i + 1)..n {
+                if rng.gen::<f64>() < 0.5 {
+                    linear[i] -= 1.0;
+                    linear[j] -= 1.0;
+                    quad.push((i, j, 2.0));
+                }
+            }
+        }
+        let mut req = base(
+            Objective::Qubo {
+                linear,
+                quadratic: quad,
+                sense: ObjectiveSense::Minimize,
+            },
+            OptimizationKind::Hyperparameter,
+        );
+        req.permitted_algorithms = vec!["qaoa_gradient".into()];
+        let r = solve(&req);
+        assert_eq!(r.selected_algorithm, "qaoa_gradient");
+        let gap = r.optimality_gap.expect("gap vs exact available");
+        assert!(
+            gap < 1e-9,
+            "qaoa_gradient should recover the exact optimum (gap {gap})"
+        );
+    }
+
+    #[test]
     fn qaoa_nelder_mead_reports_best_params_but_no_gradient() {
         // The derivative-free default QAOA path: best_params present, but no
         // per-iteration gradient_norm.
