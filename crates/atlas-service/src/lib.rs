@@ -12,6 +12,9 @@
 //! - [`engine`] — quantum-experiment execution + Q-sphere telemetry.
 //! - [`runtime`] — lifecycle state machine, bounded worker pool, event hub.
 //! - [`http`] — the axum router, handlers, auth, and the WebSocket gateway.
+//! - [`background`] — an OPT-IN, resource-aware service-level scheduler that
+//!   periodically submits small deterministic scientific demonstration runs
+//!   (DISABLED BY DEFAULT; `ATLAS_BACKGROUND_OBSERVATION`).
 //!
 //! The internal computational layer (persistent workers, native execution,
 //! `atlas-interop`) remains usable directly; this crate is the *external*
@@ -20,6 +23,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod background;
 pub mod compute;
 pub mod discovery;
 pub mod engine;
@@ -27,6 +31,7 @@ pub mod http;
 pub mod model;
 pub mod runtime;
 
+pub use background::BackgroundConfig;
 pub use http::build_router;
 pub use runtime::{AppState, Config};
 
@@ -36,6 +41,11 @@ pub use runtime::{AppState, Config};
 /// Returns an I/O error if the address cannot be bound.
 pub async fn serve(addr: &str, cfg: Config) -> std::io::Result<()> {
     let state = AppState::new(cfg);
+    // Service-level background-observation scheduler (CP7.1 §6): one task per
+    // process, DISABLED BY DEFAULT. Resolved from the environment; when the
+    // feature is off (the default), nothing is spawned and behavior is
+    // unchanged. See [`background`].
+    let _bg = background::spawn(state.clone(), BackgroundConfig::from_env());
     let app = build_router(state);
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await

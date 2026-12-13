@@ -289,6 +289,21 @@ impl AppState {
             .collect()
     }
 
+    /// Currently-available worker slots (resource-aware schedulers gate on this).
+    /// Reads the live semaphore without touching the sysinfo/throughput probes
+    /// used by [`AppState::telemetry`].
+    #[must_use]
+    pub fn available_slots(&self) -> usize {
+        self.sem.available_permits()
+    }
+
+    /// Number of admitted-but-not-yet-running (queued) runs. Mirrors the
+    /// `queued` field of [`AppState::telemetry`] without perturbing its probes.
+    #[must_use]
+    pub fn queued_len(&self) -> usize {
+        self.queued.load(Ordering::SeqCst) as usize
+    }
+
     fn insert(&self, rec: RunRecord) {
         let id = rec.run_id.clone();
         self.store.write().unwrap().insert(id.clone(), rec);
